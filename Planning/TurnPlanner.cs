@@ -68,6 +68,18 @@ namespace CompanionAI_v3.Planning
             if (!situation.HasLivingEnemies)
                 return CreateEndTurnPlan(situation, "No enemies left");
 
+            // The turn's actions are done; the orchestrator asked for one last check: move into cover if threatened
+            if (turnState != null && turnState.EndTurnCoverPending)
+            {
+                turnState.EndTurnCoverPending = false;
+                var coverMove = Planners.EndTurnCoverPlanner.PlanCoverMove(situation);
+                if (coverMove == null)
+                    return CreateEndTurnPlan(situation, "End of turn: staying");
+                return new TurnPlan(new List<PlannedAction> { coverMove }, TurnPriority.Retreat, "End-of-turn cover",
+                    situation.HPPercent, situation.NearestEnemyDistance, situation.NormalHittableCount,
+                    situation.CurrentAP, situation.CurrentMP, CombatAPI.GetZeroAPAttacks(situation.Unit).Count);
+            }
+
             try
             {
                 switch (effectiveRole)

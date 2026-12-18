@@ -972,6 +972,10 @@ namespace CompanionAI_v3.Core
                 {
                     Log.Engine.Info($"[Orchestrator] {unitName}: AP=0 but 0 AP attacks reachable (MP={currentMP:F1}) - continuing");
                 }
+                else if (TryRequestEndTurnCover(unit, unitName, turnState, currentMP))
+                {
+                    // Plan cancelled: the next analysis plans the end-of-turn cover move
+                }
                 else
                 {
                     Log.Engine.Info($"[Orchestrator] {unitName}: Game AP=0 with {turnState.ActionCount} actions done - ending turn");
@@ -1083,6 +1087,23 @@ namespace CompanionAI_v3.Core
         // 스터터링 방지: Analyze와 Plan+Execute를 별도 프레임에서 실행
 
         /// <summary>
+        /// When a ranged character's turn is about to end with movement left, cancel the plan once so the next
+        /// analysis plans the end-of-turn cover check (TurnPlanner → EndTurnCoverPlanner) from where it stands now.
+        /// Melee characters are skipped here so they do not pay for an extra analysis.
+        /// </summary>
+        private bool TryRequestEndTurnCover(BaseUnitEntity unit, string unitName, TurnState turnState, float currentMP)
+        {
+            if (turnState.EndTurnCoverChecked || currentMP <= 0f) return false;
+            if (CombatAPI.GetWeaponRangeProfile(unit).IsMelee) return false;
+
+            turnState.EndTurnCoverChecked = true;
+            turnState.EndTurnCoverPending = true;
+            turnState.Plan?.Cancel("End-of-turn cover check");
+            Log.Engine.Info($"[Orchestrator] {unitName}: turn ending with MP={currentMP:F1} - checking for cover");
+            return true;
+        }
+
+        /// <summary>
         /// ★ v3.5.36: 다음 행동 실행 및 결과 처리
         /// </summary>
         private ExecutionResult ExecuteNextAction(BaseUnitEntity unit, string unitName, TurnState turnState, Situation situation)
@@ -1107,6 +1128,9 @@ namespace CompanionAI_v3.Core
                     Log.Engine.Warn($"[Orchestrator] {unitName}: Plan empty but AP={remainingAP:F1} remaining — safety replan #{turnState.EmptyPlanEndCount}");
                     return ExecutionResult.Continue();
                 }
+
+                if (TryRequestEndTurnCover(unit, unitName, turnState, CombatAPI.GetCurrentMP(unit)))
+                    return ExecutionResult.Continue();
 
                 if (remainingAP > 0)
                     Log.Engine.Warn($"[Orchestrator] {unitName}: EndTurn with AP={remainingAP:F1} remaining (safety replan exhausted)");

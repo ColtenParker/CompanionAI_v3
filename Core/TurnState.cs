@@ -156,6 +156,12 @@ namespace CompanionAI_v3.Core
         /// <summary>★ v3.9.06: 빈 큐 EndTurn 시 안전 재계획 횟수 (최대 1회)</summary>
         public int EmptyPlanEndCount { get; set; }
 
+        /// <summary>The end-of-turn cover check has been requested this turn (it runs at most once).</summary>
+        public bool EndTurnCoverChecked { get; set; }
+
+        /// <summary>The next plan is the end-of-turn cover check (EndTurnCoverPlanner), not a regular plan.</summary>
+        public bool EndTurnCoverPending { get; set; }
+
         /// <summary>★ v3.9.14: 마지막 계획 생성 시점의 게임 AP (정체 감지용)</summary>
         public float APAtLastPlanStart { get; set; } = -1f;
 
