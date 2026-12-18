@@ -385,7 +385,9 @@ namespace CompanionAI_v3.Analysis
         /// </summary>
         public bool PrefersRanged =>
             RangePreference == RangePreference.PreferRanged ||
-            (RangePreference == RangePreference.Adaptive && HasRangedWeapon && !HasMeleeWeapon);
+            (RangePreference == RangePreference.Adaptive && HasRangedWeapon && !HasMeleeWeapon) ||
+            // Support buffs and heals from range: a melee weapon alone should not send it into melee
+            (RangePreference == RangePreference.Adaptive && RoleTuning.IsSupport(this));
 
         #endregion
 
