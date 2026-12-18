@@ -301,7 +301,8 @@ namespace CompanionAI_v3.Planning.Planners
                             //   노데미지) 이 착지 스킵 → 다른 타겟 시도. 성공/실패 로그 검증: 성공=착지서 적 명중
                             //   (Hittable>0, AoE 가 적 타격), 실패=0. 모드가 RecalculateHittable 로 계산하고도
                             //   무시하던 신호를 사전 게이트화. (키벨라 죽음 강림 3회 헛점프 근본 해결.)
-                            if (CountHittableFromPosition(situation, landingPosition.Value) == 0)
+                            if (!LandingDamage.IsLandingDamageAbility(gapCloser) &&
+                                CountHittableFromPosition(situation, landingPosition.Value) == 0)
                             {
                                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PlanGapCloser: 착지 ({landingPosition.Value.x:F1},{landingPosition.Value.z:F1})에서 적 못 잡음(AoE 무효, 게임 Fail 예상) — 스킵");
                                 continue;
@@ -516,6 +517,9 @@ namespace CompanionAI_v3.Planning.Planners
             float maxEffectiveRange = abilityRange + meleeAttackRange;
             if (targetDistance > maxEffectiveRange)
             {
+                if (landingDamage)
+                    return LandingDamage.FindChainStep(unit, target, gapCloserAbility, situation,
+                        effectiveCasterPos, abilityRange, !situation.NeedsAoEEvacuation);
                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] FindGapCloserLanding: target too far ({targetDistance:F1} > {maxEffectiveRange:F1} tiles), skipping gap closer");
                 return null;
             }
@@ -662,6 +666,13 @@ namespace CompanionAI_v3.Planning.Planners
                 }
 
                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] FindGapCloserLanding: no valid landing position around target");
+
+                if (landingDamage)
+                {
+                    var chainStep = LandingDamage.FindChainStep(unit, target, gapCloserAbility, situation,
+                        effectiveCasterPos, abilityRange, avoidHazardZones);
+                    if (chainStep.HasValue) return chainStep;
+                }
             }
             catch (Exception ex)
             {
