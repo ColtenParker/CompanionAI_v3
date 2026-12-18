@@ -209,7 +209,7 @@ namespace CompanionAI_v3.MachineSpirit.Knowledge
             catch { return null; }
         }
 
-        private static List<string> CollectAllGuids()
+        internal static List<string> CollectAllGuids()
         {
             if (_allGuids != null && _allGuids.Count > 0) return _allGuids;
 

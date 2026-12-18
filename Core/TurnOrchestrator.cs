@@ -972,9 +972,9 @@ namespace CompanionAI_v3.Core
                 {
                     Log.Engine.Info($"[Orchestrator] {unitName}: AP=0 but 0 AP attacks reachable (MP={currentMP:F1}) - continuing");
                 }
-                else if (TryRequestEndTurnCover(unit, unitName, turnState, currentMP))
+                else if (turnState.EndTurnCoverPending || TryRequestEndTurnCover(unit, unitName, turnState, currentMP))
                 {
-                    // Plan cancelled: the next analysis plans the end-of-turn cover move
+                    // The end-of-turn cover check is waiting for its analysis: keep the turn open until it plans
                 }
                 else
                 {
@@ -1094,7 +1094,7 @@ namespace CompanionAI_v3.Core
         private bool TryRequestEndTurnCover(BaseUnitEntity unit, string unitName, TurnState turnState, float currentMP)
         {
             if (turnState.EndTurnCoverChecked || currentMP <= 0f) return false;
-            if (CombatAPI.GetWeaponRangeProfile(unit).IsMelee) return false;
+            if (!Planning.Planners.EndTurnCoverPlanner.IsRangedUnit(unit)) return false;
 
             turnState.EndTurnCoverChecked = true;
             turnState.EndTurnCoverPending = true;
@@ -1139,6 +1139,11 @@ namespace CompanionAI_v3.Core
 
                 return ExecutionResult.EndTurn("Plan complete");
             }
+
+            // A plan that ends the turn explicitly ("maintaining position" etc.) still gets the cover check first
+            if (nextAction.Type == ActionType.EndTurn
+                && TryRequestEndTurnCover(unit, unitName, turnState, CombatAPI.GetCurrentMP(unit)))
+                return ExecutionResult.Continue();
 
             // 이동 차단 턴(반복 이동 설정 실패)에는 잔여 Move 를 dispatch 하지 않고 스킵 —
             // CanMove=false 미러를 우회해 Move 를 만든 플래너가 있어도 SetupMovement 재실패 사이클을 막는다.

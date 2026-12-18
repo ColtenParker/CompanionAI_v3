@@ -38,8 +38,15 @@ namespace CompanionAI_v3.Data
             public float TargetHPThreshold { get; }
             public AbilityFlags Flags { get; }
 
+            /// <summary>
+            /// Cells around the caster in which the ability picks random targets, allies included
+            /// (0 = not a random-target ability). Unusable while any ally is inside (CombatAPI.CanUseAbilityOn).
+            /// </summary>
+            public int RandomTargetRadiusTiles { get; }
+
             public AbilityInfo(string guid, string name, AbilityTiming timing,
-                float hpThreshold = 0f, float targetHP = 0f, AbilityFlags flags = AbilityFlags.None)
+                float hpThreshold = 0f, float targetHP = 0f, AbilityFlags flags = AbilityFlags.None,
+                int randomTargetRadiusTiles = 0)
             {
                 Guid = guid;
                 Name = name;
@@ -47,6 +54,7 @@ namespace CompanionAI_v3.Data
                 HPThreshold = hpThreshold;
                 TargetHPThreshold = targetHP;
                 Flags = flags;
+                RandomTargetRadiusTiles = randomTargetRadiusTiles;
             }
 
             public bool IsSingleUse => (Flags & AbilityFlags.SingleUse) != 0;
@@ -265,6 +273,17 @@ namespace CompanionAI_v3.Data
             // FamiliarOnly: AvailableAttacks에 추가되지 않음 - PlanFamiliarAerialRush()에서만 처리
             { "95c502e72a6743d1ad0cbadf13051225", new AbilityInfo("95c502e72a6743d1ad0cbadf13051225", "EaglePet_AerialRush_Ability", AbilityTiming.FamiliarOnly) },
             { "d830b9fd0e7240139d3f7381fa308ab7", new AbilityInfo("d830b9fd0e7240139d3f7381fa308ab7", "EaglePet_AerialRush_Ascended_Ability", AbilityTiming.FamiliarOnly) },
+
+            // Ulfar's Unbridled Ferocity: Go for the Throat on a random creature within 9 cells, ally or enemy, 5 times
+            { "61ec1e422e7d44c19bdddc90be8c7e94", new AbilityInfo("61ec1e422e7d44c19bdddc90be8c7e94", "Ulfar_Insanity_Ability", AbilityTiming.PreAttackBuff,
+                flags: AbilityFlags.SelfTargetOnly, randomTargetRadiusTiles: 9) },
+
+            // Cyber-Mastiff commands the master gives (the mastiff does the damage). Planned only by the familiar
+            // phases (PlanFamiliarApprehend etc.); otherwise they read as the master's own attacks and replace his weapons.
+            { "3311f1213a1e452c874ce2cde5c03f59", new AbilityInfo("3311f1213a1e452c874ce2cde5c03f59", "MastiffPet_Apprehend_Ability", AbilityTiming.FamiliarOnly) },
+            { "05a10418b81049198fb5d792ca346f2f", new AbilityInfo("05a10418b81049198fb5d792ca346f2f", "MastiffPet_Fast_Ability", AbilityTiming.FamiliarOnly) },
+            { "78e7771b7c974111887e762d5e999a11", new AbilityInfo("78e7771b7c974111887e762d5e999a11", "MastiffPet_Protect_Ability", AbilityTiming.FamiliarOnly) },
+            { "b642b445adc04242ba616c3e98125972", new AbilityInfo("b642b445adc04242ba616c3e98125972", "MastiffPet_Roam_Ability", AbilityTiming.FamiliarOnly) },
 
             // ========================================
             // DOTIntensify - DoT 강화 스킬

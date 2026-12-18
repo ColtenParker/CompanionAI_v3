@@ -44,6 +44,9 @@ namespace CompanionAI_v3.GameInterface
                     return false;
                 }
 
+                if (IsRandomTargetAbilityUnsafe(ability, out reason))
+                    return false;
+
                 // 기본 타겟 검증
                 AbilityData.UnavailabilityReasonType? unavailableReason;
                 bool canTarget = ability.CanTarget(target, out unavailableReason);
@@ -712,11 +715,33 @@ namespace CompanionAI_v3.GameInterface
         /// <summary>
         /// ★ v3.0.17: 공격성 능력인지 확인 (적만 타겟 가능)
         /// </summary>
+        /// <summary>
+        /// True if the ability attacks random creatures around the caster, allies included
+        /// (AbilityInfo.RandomTargetRadiusTiles), and an ally is inside that radius.
+        /// </summary>
+        public static bool IsRandomTargetAbilityUnsafe(AbilityData ability, out string reason)
+        {
+            reason = null;
+            int radius = AbilityDatabase.GetInfo(ability)?.RandomTargetRadiusTiles ?? 0;
+            if (radius <= 0) return false;
+            if (!(ability.Caster is BaseUnitEntity caster)) return false;
+
+            foreach (var ally in GetAllies(caster))
+            {
+                if (GetDistanceInTiles(caster, ally) > radius) continue;
+                reason = $"Random targets within {radius} cells would include ally {ally.CharacterName}";
+                return true;
+            }
+            return false;
+        }
+
         public static bool IsOffensiveAbility(AbilityData ability)
         {
             if (ability == null) return false;
             try
             {
+                // Familiar commands are planned by the familiar phases only, never as the master's own attack
+                if (AbilityDatabase.GetTiming(ability) == AbilityTiming.FamiliarOnly) return false;
                 var bp = ability.Blueprint;
                 return bp.CanTargetEnemies && !bp.CanTargetFriends;
             }

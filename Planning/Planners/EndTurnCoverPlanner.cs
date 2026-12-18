@@ -39,18 +39,26 @@ namespace CompanionAI_v3.Planning.Planners
         /// <summary>Per tile moved: a tie-breaker only.</summary>
         private const float MovePenaltyPerTile = 0.1f;
 
-        /// <summary>True if the character should check for cover now: ranged, movement left, not an extra turn.</summary>
-        public static bool IsCandidate(Situation situation)
+        /// <summary>Fights with a ranged weapon (the same test the orchestrator uses to request the check).</summary>
+        public static bool IsRangedUnit(BaseUnitEntity unit)
         {
-            return situation != null && situation.PrefersRanged && !situation.IsExtraTurn
-                && situation.CurrentMP > 0f && situation.HasLivingEnemies;
+            return unit != null && !CombatAPI.GetWeaponRangeProfile(unit).IsMelee;
         }
 
         public static PlannedAction PlanCoverMove(Situation situation)
         {
-            if (!IsCandidate(situation)) return null;
-
+            if (situation?.Unit == null) return null;
             var unit = situation.Unit;
+            string skip = !IsRangedUnit(unit) ? "melee weapon"
+                : situation.IsExtraTurn ? "extra turn"
+                : situation.CurrentMP <= 0f ? "no movement left"
+                : !situation.HasLivingEnemies ? "no enemies" : null;
+            if (skip != null)
+            {
+                Log.Planning.Info($"[EndTurnCover] {unit.CharacterName}: skipped ({skip})");
+                return null;
+            }
+
             var enemies = LivingEnemies(situation.Enemies);
             if (enemies.Count == 0) return null;
 
