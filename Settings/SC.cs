@@ -17,7 +17,7 @@ namespace CompanionAI_v3.Settings
 
         // ─── 전투 임계값 ─────────────────────────────────────────────────────
         public const float EmergencyHealHP        = 30f;   // 긴급 힐 HP% 기준
-        public const float FinisherTargetHP       = 30f;   // 마무리 타겟 HP% 기준
+        public const float FinisherTargetHP       = 40f;   // 마무리 타겟 HP% 기준
         public const float HealPriorityHP         = 50f;   // 힐 우선순위 HP% 기준
         public const float SkipBuffBelowHP        = 40f;   // 이 HP 이하면 버프 스킵
         public const float SafeDistance           = 7f;    // 원거리 캐릭터 안전 거리 (미터)
@@ -26,7 +26,7 @@ namespace CompanionAI_v3.Settings
         public const float TwoHitKillRatio        = 0.5f;  // 2타킬 데미지/HP 비율
         public const float DesperatePhaseHP       = 35f;   // 절박 상황: 팀 평균 HP%
         public const float DesperateSelfHP        = 25f;   // 절박 상황: 자신 HP%
-        public const int   CleanupEnemyCount      = 2;     // 정리 단계: 남은 적 수 이하
+        public const int   CleanupEnemyCount      = 3;     // 정리 단계: 남은 적 수 이하
         public const float SelfDamageMinHP        = 80f;   // 자해 스킬 사용 최소 HP% (스코어링 보너스 기준)
         public const float SelfDamageDefaultHPThreshold = 40f; // 미등록(컴포넌트 자동 감지) 자해 능력 하드 게이트 HP% — DB 등록 임계값이 있으면 그쪽 우선
         // CharacterSettings.FinishLowHPEnemies = false 일 때 킬 보너스에 곱하는 계수.
@@ -51,13 +51,13 @@ namespace CompanionAI_v3.Settings
         public const float ThreatMaxDistance  = 30f;    // 위협 평가 최대 거리 (정규화 기준)
 
         // ─── 버프 스코어링 배율 ──────────────────────────────────────────
-        public const float OpeningPhaseBuffMult          = 1.3f;  // 초반 버프 배율
-        public const float CleanupPhaseBuffMult          = 0.7f;  // 정리 단계 버프 배율
+        public const float OpeningPhaseBuffMult          = 1.1f;  // 초반 버프 배율
+        public const float CleanupPhaseBuffMult          = 0.5f;  // 정리 단계 버프 배율
         public const float DesperateNonDefMult           = 0.5f;  // 위기 시 비방어 버프 배율
         public const float PreCombatOpeningBonus         = 30f;   // 선제 버프 초반 보너스
         public const float PreCombatCleanupPenalty       = 20f;   // 선제 버프 정리 페널티
         public const float PreAttackHittableBonus        = 25f;   // 공격 전 버프 + 적 타격 가능 보너스
-        public const float PreAttackNoEnemyPenalty       = 10f;   // 공격 전 버프 + 적 부재 페널티
+        public const float PreAttackNoEnemyPenalty       = 25f;   // 공격 전 버프 + 적 부재 페널티
         public const float EmergencyDesperateBonus       = 40f;   // 긴급 버프 위기 상황 보너스
         public const float EmergencyNonDesperatePenalty  = 20f;   // 긴급 버프 비위기 페널티
         public const float TauntNearEnemiesBonus         = 25f;   // 도발 + 근접 다수 적 보너스
@@ -68,13 +68,13 @@ namespace CompanionAI_v3.Settings
         public const float MoveAttackSynergy      = 10f;  // 이동 + 공격 시너지
         public const float MultiAttackPerAttack   = 10f;  // 연속 공격 시너지 (공격당)
         public const float DefenseRetreatSynergy  = 15f;  // 방어 버프 + 이동 시너지
-        public const float KillConfirmSynergy     = 30f;  // 킬 확정 시너지
-        public const float AlmostKillSynergy      = 15f;  // 거의 킬 시너지
+        public const float KillConfirmSynergy     = 45f;  // 킬 확정 시너지
+        public const float AlmostKillSynergy      = 20f;  // 거의 킬 시너지
 
         // ─── 공격 스코어링 ────────────────────────────────────────────────
         public const float ClearMPDangerBase   = 60f;  // ClearMP + 위험 상황 기본 감점
         public const float AoEBonusPerEnemy    = 15f;  // AoE 추가 적당 보너스
-        public const float InertiaBonus        = 20f;  // 이전 턴 동일 타겟 보너스
+        public const float InertiaBonus        = 25f;  // 이전 턴 동일 타겟 보너스
         public const float HardCCExploitBonus  = 15f;  // Hard CC 상태 적 공격 보너스
         public const float DOTFollowUpBonus    = 8f;   // DOT 상태 적 공격 보너스
 

@@ -72,7 +72,7 @@ namespace CompanionAI_v3.Settings
 
         // Resource management
         public bool ConserveAmmo { get; set; } = false;
-        public int HealAtHPPercent { get; set; } = 50;
+        public int HealAtHPPercent { get; set; } = 40;
 
         // ★ v3.2.30: 킬 시뮬레이터 토글 (다중 능력 조합으로 확정 킬 탐색)
         public bool UseKillSimulator { get; set; } = true;
