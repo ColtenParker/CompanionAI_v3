@@ -64,6 +64,10 @@ namespace CompanionAI_v3.Planning
             CombatReportCollector.Instance.LogPhase(
                 $"Plan({roleDisplay}) HP={situation.HPPercent:F0}% AP={effectiveAP:F1} MP={situation.CurrentMP:F1} E={situation.Enemies.Count} H={situation.HittableEnemies.Count}");
 
+            // No enemy left in the fight: buffs, heals and moves are wasted (the fight is over), so end the turn
+            if (!situation.HasLivingEnemies)
+                return CreateEndTurnPlan(situation, "No enemies left");
+
             try
             {
                 switch (effectiveRole)
@@ -84,13 +88,18 @@ namespace CompanionAI_v3.Planning
             catch (Exception ex)
             {
                 Log.Planning.Error(ex, "[TurnPlanner] CreatePlan failed — EndTurn fallback");
-                var fallbackActions = new List<PlannedAction> { PlannedAction.EndTurn($"Error: {ex.Message}") };
-                // F12: 짧은 생성자는 InitialAP/MP/zeroAP=0 → NeedsReplan Section 3 허위 발화(같은 틱 replan 루프).
-                //   EndTurn 폴백에도 실제 스냅샷을 채움 (GetZeroAPAttacks 는 null/예외 내부 가드됨).
-                return new TurnPlan(fallbackActions, TurnPriority.EndTurn, "Error fallback",
-                    situation.HPPercent, situation.NearestEnemyDistance, situation.NormalHittableCount,
-                    situation.CurrentAP, situation.CurrentMP, CombatAPI.GetZeroAPAttacks(situation.Unit).Count);
+                return CreateEndTurnPlan(situation, $"Error: {ex.Message}");
             }
+        }
+
+        private static TurnPlan CreateEndTurnPlan(Situation situation, string reason)
+        {
+            var actions = new List<PlannedAction> { PlannedAction.EndTurn(reason) };
+            // F12: 짧은 생성자는 InitialAP/MP/zeroAP=0 → NeedsReplan Section 3 허위 발화(같은 틱 replan 루프).
+            //   EndTurn 폴백에도 실제 스냅샷을 채움 (GetZeroAPAttacks 는 null/예외 내부 가드됨).
+            return new TurnPlan(actions, TurnPriority.EndTurn, reason,
+                situation.HPPercent, situation.NearestEnemyDistance, situation.NormalHittableCount,
+                situation.CurrentAP, situation.CurrentMP, CombatAPI.GetZeroAPAttacks(situation.Unit).Count);
         }
 
         /// <summary>
