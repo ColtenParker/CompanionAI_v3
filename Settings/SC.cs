@@ -53,6 +53,10 @@ namespace CompanionAI_v3.Settings
         // ─── 버프 스코어링 배율 ──────────────────────────────────────────
         public const float OpeningPhaseBuffMult          = 1.1f;  // 초반 버프 배율
         public const float CleanupPhaseBuffMult          = 0.5f;  // 정리 단계 버프 배율
+        // Support keeps the original buff weighting and never heals later than 50% HP (see Analysis/RoleTuning.cs)
+        public const float SupportOpeningPhaseBuffMult   = 1.3f;
+        public const float SupportCleanupPhaseBuffMult   = 0.7f;
+        public const float SupportMinHealAtHPPercent     = 50f;
         public const float DesperateNonDefMult           = 0.5f;  // 위기 시 비방어 버프 배율
         public const float PreCombatOpeningBonus         = 30f;   // 선제 버프 초반 보너스
         public const float PreCombatCleanupPenalty       = 20f;   // 선제 버프 정리 페널티

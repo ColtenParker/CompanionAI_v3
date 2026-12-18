@@ -317,7 +317,7 @@ namespace CompanionAI_v3.Planning.Planners
             if (remainingAP < minHealCost) return null;
 
             // 사용자 설정 기반 임계값
-            float healThreshold = situation.CharacterSettings?.HealAtHPPercent ?? SC.HealPriorityMid;
+            float healThreshold = RoleTuning.HealThreshold(situation, SC.HealPriorityMid);
 
             // 부상 아군 탐색
             var woundedAlly = FindWoundedAlly(situation, healThreshold);

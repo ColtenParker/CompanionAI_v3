@@ -322,10 +322,10 @@ namespace CompanionAI_v3.Analysis
             switch (phase)
             {
                 case CombatPhase.Opening:
-                    score *= SC.OpeningPhaseBuffMult;
+                    score *= RoleTuning.OpeningBuffMult(situation);
                     break;
                 case CombatPhase.Cleanup:
-                    score *= SC.CleanupPhaseBuffMult;
+                    score *= RoleTuning.CleanupBuffMult(situation);
                     break;
                 case CombatPhase.Desperate:
                     if (!IsDefensiveBuff(buff)) score *= SC.DesperateNonDefMult;

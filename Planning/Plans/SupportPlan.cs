@@ -83,7 +83,7 @@ namespace CompanionAI_v3.Planning.Plans
             // defenseNeed: 0.3(압도) ~ 1.5(절망), 1.0 기준 → 0 수정 없음
             // ★ v3.9.46: HealAtHPPercent 사용자 설정 연동 (UI 슬라이더 20-80%)
             float defenseNeed = GetConfidenceDefenseNeed();  // 0.3 ~ 1.5
-            int userHealSetting = situation.CharacterSettings?.HealAtHPPercent ?? 50;
+            int userHealSetting = Math.Max(situation.CharacterSettings?.HealAtHPPercent ?? 50, (int)SC.SupportMinHealAtHPPercent);
             // 사용자 설정값 기반 + Curve 연속 보정 (~-21 ~ +15)
             float confidenceModifier = (defenseNeed - 1.0f) * 30f;
             float healThreshold = Math.Max(20f, Math.Min(80f, userHealSetting + confidenceModifier));
