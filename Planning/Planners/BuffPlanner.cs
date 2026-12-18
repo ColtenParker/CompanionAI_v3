@@ -1582,7 +1582,13 @@ namespace CompanionAI_v3.Planning.Planners
                         if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PlanTurnEnding: {ability.Name} skipped - no gap closer used and at start position");
                         continue;
                     }
-                    Log.Planning.Info($"[{roleName}] SpringAttack condition met - can use {ability.Name}");
+                    int reverseHits = LandingDamage.CountSpringAttackLandingHits(situation.Unit, situation);
+                    if (reverseHits == 0)
+                    {
+                        Log.Planning.Info($"[{roleName}] PlanTurnEnding: {ability.Name} skipped - no reverse landing would hit an enemy");
+                        continue;
+                    }
+                    Log.Planning.Info($"[{roleName}] SpringAttack condition met - can use {ability.Name} ({reverseHits} reverse landing(s) hit enemies)");
                 }
 
                 // ★ v3.0.89: PointTarget vs SelfTarget 분기

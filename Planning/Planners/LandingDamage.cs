@@ -1,6 +1,8 @@
 using System;
 using Kingmaker.EntitySystem.Entities;
 using Kingmaker.Pathfinding;
+using Kingmaker.UnitLogic;
+using Kingmaker.UnitLogic.Parts;
 using Kingmaker.UnitLogic.Abilities;
 using Kingmaker.Utility;
 using UnityEngine;
@@ -113,6 +115,23 @@ namespace CompanionAI_v3.Planning.Planners
                 Log.Planning.Info($"[LandingDamage] {unit.CharacterName}: chain leap toward {target.CharacterName} " +
                     $"({currentCells} cells away, {bestLeapsNeeded} more leap(s) needed, {leaps} available)");
             return best;
+        }
+
+        /// <summary>
+        /// Acrobatic Artistry replays this turn's Death From Above leaps in reverse, landing back on each leap's
+        /// starting cell. Returns how many of those landings would have a damageable enemy adjacent.
+        /// </summary>
+        public static int CountSpringAttackLandingHits(BaseUnitEntity unit, Situation situation)
+        {
+            var entries = unit?.GetOptional<UnitPartSpringAttack>()?.Entries;
+            if (entries == null) return 0;
+
+            int hits = 0;
+            foreach (var entry in entries)
+            {
+                if (entry != null && CountAdjacentEnemies(unit, entry.OldPosition, situation) > 0) hits++;
+            }
+            return hits;
         }
 
         private static int CellsBetween(BaseUnitEntity caster, Vector3 casterPos, BaseUnitEntity enemy) =>

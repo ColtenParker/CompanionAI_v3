@@ -1290,7 +1290,7 @@ namespace CompanionAI_v3.Planning.Plans
             // ★ v3.9.74: 무기 전환이 계획된 경우 TurnEnding 스킵 (전환 후 re-analysis 필요)
             if (!weaponSwitchPlanned)
             {
-                var turnEndAction = PlanTurnEndingAbility(situation, ref remainingAP);
+                var turnEndAction = PlanTurnEndingAbility(situation, ref remainingAP, actions);
                 if (turnEndAction != null)
                 {
                     actions.Add(turnEndAction);

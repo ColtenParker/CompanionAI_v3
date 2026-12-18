@@ -70,6 +70,12 @@ namespace CompanionAI_v3.Core
         public bool RequiresEnemyOccupancy { get; set; } = true;
 
         /// <summary>
+        /// A landing-damage leap that lands next to no enemy as a step of a chain toward one.
+        /// The chain needs a fresh plan after landing, so nothing that ends the turn may follow it in the same plan.
+        /// </summary>
+        public bool IsChainLeap { get; set; }
+
+        /// <summary>
         /// ★ v3.8.86: 액션 그룹 태그 - 논리적 단위를 연결
         /// null이면 독립 액션 (기존 동작과 동일, 하위 호환)
         /// 같은 문자열 = 같은 그룹 (예: "KillSeq_적ID", "Combo_능력GUID")

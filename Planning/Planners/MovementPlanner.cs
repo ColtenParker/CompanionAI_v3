@@ -229,6 +229,13 @@ namespace CompanionAI_v3.Planning.Planners
             return count;
         }
 
+        private static PlannedAction MarkChainLeap(PlannedAction action, Situation situation)
+        {
+            if (action?.Target != null && action.Target.IsPoint && LandingDamage.IsLandingDamageAbility(action.Ability))
+                action.IsChainLeap = LandingDamage.CountAdjacentEnemies(situation.Unit, action.Target.Point, situation) == 0;
+            return action;
+        }
+
         public static PlannedAction PlanGapCloser(Situation situation, BaseUnitEntity target, ref float remainingAP, ref float remainingMP, string roleName, out PlannedAction preMoveAction)
         {
             preMoveAction = null;
@@ -320,7 +327,7 @@ namespace CompanionAI_v3.Planning.Planners
                                     if (remainingMP < 0) remainingMP = 0;
                                 }
                                 Log.Planning.Info($"[{roleName}] Position gap closer: {gapCloser.Name} -> near {candidateTarget.CharacterName} (AP:{cost:F1}, MP:{mpCost:F1})");
-                                return PlannedAction.PositionalAttack(gapCloser, landingPosition.Value, $"Jump to {candidateTarget.CharacterName}", cost);
+                                return MarkChainLeap(PlannedAction.PositionalAttack(gapCloser, landingPosition.Value, $"Jump to {candidateTarget.CharacterName}", cost), situation);
                             }
                             else
                             {
@@ -445,7 +452,7 @@ namespace CompanionAI_v3.Planning.Planners
                         if (remainingMP < 0) remainingMP = 0;
 
                         Log.Planning.Info($"[{roleName}] ★ Walk+GapCloser: walk {walkDist:F1} tiles → {gapCloser.Name} → near {candidateTarget.CharacterName} (dist={dist:F1}, gcRange={gcRange:F0})");
-                        return PlannedAction.PositionalAttack(gapCloser, landing.Value, $"Jump to {candidateTarget.CharacterName} after walk", cost);
+                        return MarkChainLeap(PlannedAction.PositionalAttack(gapCloser, landing.Value, $"Jump to {candidateTarget.CharacterName} after walk", cost), situation);
                     }
                 }
             }
@@ -1396,6 +1403,12 @@ namespace CompanionAI_v3.Planning.Planners
         {
             if (!situation.PrefersRanged) return null;
             if (remainingMP <= 0) return null;
+            // Positioning for next turn is done once: each replan after a move re-scored and picked another spot
+            if (situation.HasMovedThisTurn)
+            {
+                if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] {situation.Unit?.CharacterName}: PlanTacticalReposition — skip (already moved this turn)");
+                return null;
+            }
             // ★ v3.111.13: 임시턴 스킵 — MP=0 → 잘못된 위치로 이동하는 버그 방지.
             //   v3.111.9 sprinkle(DPS:1149, Support:619) push-down.
             if (situation.IsExtraTurn)

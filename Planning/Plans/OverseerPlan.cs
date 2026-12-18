@@ -1158,7 +1158,7 @@ namespace CompanionAI_v3.Planning.Plans
             // ══════════════════════════════════════════════════════════════
             // Phase 10: Turn Ending (항상 마지막)
             // ══════════════════════════════════════════════════════════════
-            var turnEndAction = PlanTurnEndingAbility(situation, ref remainingAP);
+            var turnEndAction = PlanTurnEndingAbility(situation, ref remainingAP, actions);
             if (turnEndAction != null)
             {
                 actions.Add(turnEndAction);

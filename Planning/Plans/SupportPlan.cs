@@ -673,7 +673,7 @@ namespace CompanionAI_v3.Planning.Plans
 
             // ★ v3.5.35: Phase 11 - 턴 종료 스킬 (항상 마지막!)
             // TurnEnding 능력은 턴을 즉시 종료하므로 반드시 마지막에 배치
-            var turnEndAction = PlanTurnEndingAbility(situation, ref remainingAP);
+            var turnEndAction = PlanTurnEndingAbility(situation, ref remainingAP, actions);
             if (turnEndAction != null)
             {
                 actions.Add(turnEndAction);

@@ -91,8 +91,17 @@ namespace CompanionAI_v3.Planning.Plans
         protected PlannedAction PlanPostAction(Situation situation, ref float remainingAP, bool attackPlanned = false)
             => BuffPlanner.PlanPostAction(situation, ref remainingAP, RoleName, attackPlanned);
 
-        protected PlannedAction PlanTurnEndingAbility(Situation situation, ref float remainingAP)
-            => BuffPlanner.PlanTurnEndingAbility(situation, ref remainingAP, RoleName);
+        protected PlannedAction PlanTurnEndingAbility(Situation situation, ref float remainingAP, List<PlannedAction> plannedActions)
+        {
+            // A chain leap must be followed by a fresh plan (the next leap), not by an ability that ends the turn
+            for (int i = 0; i < plannedActions.Count; i++)
+            {
+                if (plannedActions[i]?.IsChainLeap != true) continue;
+                Log.Planning.Info($"[{RoleName}] Turn ending skipped: Death From Above chain in progress");
+                return null;
+            }
+            return BuffPlanner.PlanTurnEndingAbility(situation, ref remainingAP, RoleName);
+        }
 
         protected bool IsEssentialBuff(AbilityData ability, Situation situation)
             => BuffPlanner.IsEssentialBuff(ability, situation);
