@@ -319,14 +319,14 @@ namespace CompanionAI_v3.Data
             // ★ v3.0.81: Death from Above - 핵심 갭클로저 (3칸 점프 + 착지 피해)
             // 충전 기반, 적 처치 시 충전 회복, 적극 활용 권장
             // PointTarget: 셀 타겟 능력 → MovementPlanner에서 착지 위치 계산
-            { "6f1b7cfb48a0450cb85ce8a8879502de", new AbilityInfo("6f1b7cfb48a0450cb85ce8a8879502de", "DeathFromAbove", AbilityTiming.GapCloser, flags: AbilityFlags.PointTarget) },
+            { "6f1b7cfb48a0450cb85ce8a8879502de", new AbilityInfo("6f1b7cfb48a0450cb85ce8a8879502de", "DeathFromAbove", AbilityTiming.GapCloser, flags: AbilityFlags.PointTarget | AbilityFlags.DamagesAdjacentOnLanding) },
 
             // ★ v3.1.24: 죽음 강림 (Death Descending) 변형들
             // Free/Spring/Targeted: PointTarget (착지 위치 지정)
             // ★ v3.8.17: Ultimate: EnemyTarget (적 직접 타겟 - 블루프린트 확인: CanTargetPoint=false, CanTargetEnemies=true)
-            { "780c0fb08c2e4205a8f6df9b9fc2ed3b", new AbilityInfo("780c0fb08c2e4205a8f6df9b9fc2ed3b", "DeathFromAbove_Free", AbilityTiming.GapCloser, flags: AbilityFlags.PointTarget) },
-            { "bdb0bd56d86a45dc914226ea4704f5f6", new AbilityInfo("bdb0bd56d86a45dc914226ea4704f5f6", "DeathFromAbove_Spring", AbilityTiming.GapCloser, flags: AbilityFlags.PointTarget) },
-            { "2fe0f07d130c4af2ab23a9ce75efad5a", new AbilityInfo("2fe0f07d130c4af2ab23a9ce75efad5a", "DeathFromAbove_Targeted", AbilityTiming.GapCloser, flags: AbilityFlags.PointTarget) },
+            { "780c0fb08c2e4205a8f6df9b9fc2ed3b", new AbilityInfo("780c0fb08c2e4205a8f6df9b9fc2ed3b", "DeathFromAbove_Free", AbilityTiming.GapCloser, flags: AbilityFlags.PointTarget | AbilityFlags.DamagesAdjacentOnLanding) },
+            { "bdb0bd56d86a45dc914226ea4704f5f6", new AbilityInfo("bdb0bd56d86a45dc914226ea4704f5f6", "DeathFromAbove_Spring", AbilityTiming.GapCloser, flags: AbilityFlags.PointTarget | AbilityFlags.DamagesAdjacentOnLanding) },
+            { "2fe0f07d130c4af2ab23a9ce75efad5a", new AbilityInfo("2fe0f07d130c4af2ab23a9ce75efad5a", "DeathFromAbove_Targeted", AbilityTiming.GapCloser, flags: AbilityFlags.PointTarget | AbilityFlags.DamagesAdjacentOnLanding) },
             { "4c8e11fc01cc4923895e0246be178aea", new AbilityInfo("4c8e11fc01cc4923895e0246be178aea", "DeathFromAbove_Ultimate", AbilityTiming.GapCloser, flags: AbilityFlags.EnemyTarget) },
 
             // Death Waltz (Heroic Act) - Momentum 175+ 필요

@@ -501,6 +501,9 @@ namespace CompanionAI_v3.Planning.Planners
             // ★ v3.16.6: 캐스터 위치 오버라이드 (Walk+Jump 콤보용)
             Vector3 effectiveCasterPos = casterOverridePosition ?? unit.Position;
 
+            // Death From Above damages only enemies adjacent to the landing cell; a landing next to nobody wastes the charge
+            bool landingDamage = situation != null && LandingDamage.IsLandingDamageAbility(gapCloserAbility);
+
             // ★ v3.5.98: 타일 단위로 변환
             // ★ v3.16.6: 오버라이드 위치 기반 거리 계산
             float targetDistance = casterOverridePosition.HasValue
@@ -619,7 +622,15 @@ namespace CompanionAI_v3.Planning.Planners
                     }
 
                     // ★ v3.18.24: 스코어 기반 선택 — Self-AoE 아군 근접 페널티
-                    float candidateScore = -distFromCaster; // 기본: 가까울수록 높은 점수 (거리 차이 ~0-2)
+                    int adjacentEnemies = 0;
+                    if (landingDamage)
+                    {
+                        adjacentEnemies = LandingDamage.CountAdjacentEnemies(unit, nodePos, situation);
+                        if (adjacentEnemies == 0) continue;
+                    }
+
+                    // Closer is better (difference ~0-2); each enemy hit on landing outweighs distance
+                    float candidateScore = -distFromCaster + adjacentEnemies * 50f;
 
                     if (hasSelfAoE && situation.Allies != null)
                     {
@@ -705,14 +716,16 @@ namespace CompanionAI_v3.Planning.Planners
                 float distToLandingTiles = CombatAPI.MetersToTiles(Vector3.Distance(effectiveCasterPos, meleePosition.Position));
                 // ★ v3.18.16: 착지→타겟 거리도 검증 (착지 후 실제로 공격 가능한지)
                 float distLandingToTarget = CombatAPI.MetersToTiles(Vector3.Distance(meleePosition.Position, target.Position));
-                if (distToLandingTiles <= abilityRange && distLandingToTarget <= meleeAttackRange + 0.5f)
+                bool fallbackHitsOnLanding = !landingDamage ||
+                    LandingDamage.CountAdjacentEnemies(unit, meleePosition.Position, situation) > 0;
+                if (distToLandingTiles <= abilityRange && distLandingToTarget <= meleeAttackRange + 0.5f && fallbackHitsOnLanding)
                 {
                     if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] FindGapCloserLanding (fallback): melee position at caster-dist={distToLandingTiles:F1}, target-dist={distLandingToTarget:F1} tiles (meleeRange={meleeAttackRange:F0})");
                     return meleePosition.Position;
                 }
                 else if (Main.IsDebugEnabled)
                 {
-                    Log.Planning.Debug($"[MovementPlanner] FindGapCloserLanding (fallback): rejected — caster-dist={distToLandingTiles:F1} (max={abilityRange:F1}), target-dist={distLandingToTarget:F1} (max={meleeAttackRange + 0.5f:F1})");
+                    Log.Planning.Debug($"[MovementPlanner] FindGapCloserLanding (fallback): rejected — caster-dist={distToLandingTiles:F1} (max={abilityRange:F1}), target-dist={distLandingToTarget:F1} (max={meleeAttackRange + 0.5f:F1}), hitsOnLanding={fallbackHitsOnLanding}");
                 }
             }
 

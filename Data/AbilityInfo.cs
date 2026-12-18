@@ -177,6 +177,7 @@ namespace CompanionAI_v3.Data
         IsOffensiveBuff = 1L << 34,     // ★ v3.9.20: 공격 버프 (BS, WS, Strength, AP 등 부여)
         IsCautiousApproach = 1L << 35,  // ★ v3.40.0: 신중한 접근 (방어 스탠스)
         IsConfidentApproach = 1L << 36, // ★ v3.40.0: 적극적 접근 (공격 스탠스)
+        DamagesAdjacentOnLanding = 1L << 37, // Leap whose landing damages adjacent enemies (Death From Above): a landing with no adjacent enemy wastes the charge
     }
 
     /// <summary>
