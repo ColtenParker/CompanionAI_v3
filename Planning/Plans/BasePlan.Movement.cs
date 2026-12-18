@@ -709,7 +709,7 @@ namespace CompanionAI_v3.Planning.Plans
             int positionalBuffCount = 0;
             while (positionalBuffCount < MAX_POSITIONAL_BUFFS && remainingAP >= 1f)
             {
-                var positionalBuffAction = PlanPositionalBuff(situation, ref remainingAP, usedBuffGuids);
+                var positionalBuffAction = PlanPositionalBuff(situation, ref remainingAP, usedBuffGuids, actions);
                 if (positionalBuffAction == null) break;
                 actions.Add(positionalBuffAction);
                 positionalBuffCount++;

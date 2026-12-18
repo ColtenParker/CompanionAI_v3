@@ -984,7 +984,8 @@ namespace CompanionAI_v3.Planning.Planners
         /// - 각 능력의 실제 AOE 반경 사용
         /// - 역할 그룹별 최적 커버리지 위치 계산
         /// </summary>
-        public static PlannedAction PlanPositionalBuff(Situation situation, ref float remainingAP, HashSet<string> usedBuffGuids, string roleName)
+        public static PlannedAction PlanPositionalBuff(Situation situation, ref float remainingAP, HashSet<string> usedBuffGuids, string roleName,
+            IEnumerable<PlannedAction> plannedActions = null)
         {
             var positionalBuffs = situation.AvailablePositionalBuffs;
             if (positionalBuffs == null || positionalBuffs.Count == 0) return null;
@@ -997,6 +998,7 @@ namespace CompanionAI_v3.Planning.Planners
 
             // ★ v3.5.93: 역할별 아군 분류 (미리 한 번만 수행)
             var roleGroups = ClassifyAlliesByRole(allies);
+            var plannedZones = StrategistZones.GetPlannedZones(plannedActions);
 
             foreach (var buff in positionalBuffs)
             {
@@ -1070,21 +1072,17 @@ namespace CompanionAI_v3.Planning.Planners
                 Vector3 targetPosition = preferredPosition;
                 if (CombatAPI.IsStrategistZoneAbility(buff))
                 {
-                    if (CombatAPI.IsPositionTooCloseToExistingZones(preferredPosition, aoERadius))
+                    // Game rule: zones of different types may not overlap, including zones planned earlier this turn
+                    var placement = StrategistZones.FindPlacement(buff, situation.Unit, preferredPosition, aoERadius * 2f, plannedZones);
+                    if (!placement.HasValue)
                     {
-                        var nonOverlappingPos = CombatAPI.FindNonOverlappingZonePosition(buff, preferredPosition, aoERadius * 2f);
-                        if (nonOverlappingPos.HasValue)
-                        {
-                            targetPosition = nonOverlappingPos.Value;
-                            Log.Planning.Info($"[{roleName}] PositionalBuff: {buff.Name} adjusted position to avoid overlap");
-                        }
-                        else
-                        {
-                            if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PositionalBuff: {buff.Name} skipped - no non-overlapping position found");
-                            usedBuffGuids?.Add(buffGuid);
-                            continue;
-                        }
+                        Log.Planning.Info($"[{roleName}] PositionalBuff: {buff.Name} skipped - no position that avoids other Strategist zones");
+                        usedBuffGuids?.Add(buffGuid);
+                        continue;
                     }
+                    if (placement.Value != preferredPosition)
+                        Log.Planning.Info($"[{roleName}] PositionalBuff: {buff.Name} moved to avoid overlapping another Strategist zone");
+                    targetPosition = placement.Value;
                 }
 
                 var target = new TargetWrapper(targetPosition);
