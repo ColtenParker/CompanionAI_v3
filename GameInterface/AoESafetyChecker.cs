@@ -32,6 +32,9 @@ namespace CompanionAI_v3.GameInterface
             public int AlliesHit { get; set; }
             public bool IsSafe { get; set; }
             public List<BaseUnitEntity> AffectedUnits { get; set; } = new List<BaseUnitEntity>();
+            /// <summary>Unit the pattern was aimed at when it was evaluated. A directional pattern must be cast at this
+            /// unit: aiming at any other affected unit turns the pattern and changes who it hits.</summary>
+            public BaseUnitEntity PrimaryTarget { get; set; }
         }
 
         /// <summary>
@@ -1110,6 +1113,7 @@ namespace CompanionAI_v3.GameInterface
             var score = new AoEScore
             {
                 Position = primaryTarget.Position,  // 주 타겟 위치 저장 (타겟팅용)
+                PrimaryTarget = primaryTarget,
                 IsSafe = true
             };
 
@@ -1260,6 +1264,7 @@ namespace CompanionAI_v3.GameInterface
             var score = new AoEScore
             {
                 Position = primaryTarget.Position,
+                PrimaryTarget = primaryTarget,
                 IsSafe = true
             };
 

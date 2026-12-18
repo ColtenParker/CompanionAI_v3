@@ -920,8 +920,8 @@ namespace CompanionAI_v3.Planning.Planners
 
                     if (bestResult == null || !bestResult.IsSafe) continue;
 
-                    var primaryTarget = bestResult.AffectedUnits
-                        .FirstOrDefault(u => situation.Unit.CombatGroup.IsEnemy(u));
+                    // Cast at the unit the safe pattern was evaluated for: another affected enemy would turn the cone
+                    var primaryTarget = bestResult.PrimaryTarget;
 
                     if (primaryTarget == null) continue;
 
@@ -1351,6 +1351,7 @@ namespace CompanionAI_v3.Planning.Planners
                             aoEResult = new AoESafetyChecker.AoEScore
                             {
                                 Position = bestUnitTarget.Position,
+                                PrimaryTarget = bestUnitTarget,
                                 EnemiesHit = bestUnitTargetHits,
                                 IsSafe = true,
                                 Score = bestUnitTargetHits * 100f
@@ -1380,9 +1381,8 @@ namespace CompanionAI_v3.Planning.Planners
                         }
                         else if (isDirectional)
                         {
-                            // 방향성: AffectedUnits에서 적 타겟 선택
-                            var primaryTarget = aoEResult.AffectedUnits?.Find(
-                                u => u != null && unit.CombatGroup.IsEnemy(u));
+                            // Cast at the unit the safe pattern was evaluated for: another affected enemy would turn the cone
+                            var primaryTarget = aoEResult.PrimaryTarget;
                             if (primaryTarget != null)
                             {
                                 bestAoEAction = PlannedAction.Attack(
@@ -1398,8 +1398,7 @@ namespace CompanionAI_v3.Planning.Planners
                         else
                         {
                             // Unit-targeted AoE
-                            var targetEntity = aoEResult.AffectedUnits?.Find(
-                                u => u != null && unit.CombatGroup.IsEnemy(u));
+                            var targetEntity = aoEResult.PrimaryTarget;
                             if (targetEntity == null)
                             {
                                 // AoEScore.Position에 저장된 적 위치로 가장 가까운 적 찾기
