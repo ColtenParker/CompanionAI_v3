@@ -184,9 +184,6 @@ namespace CompanionAI_v3.GameInterface
             {
                 Log.Engine.Info("[TurnEventHandler] Combat started");
 
-                // One-time ability coverage audit (ability_audit.tsv in the mod folder)
-                Diagnostics.AbilityAuditDump.StartOnce();
-
                 // ★ v3.111.19 Phase D.5: Defense-in-depth — combat end cleanup이 누락되는 경로
                 //   (게임 crash, save/load, 비정상 종료 등)에서 stale cache 방지.
                 //   정상 흐름에서는 OnCombatEnd → ClearPool에서 이미 Clear됨.

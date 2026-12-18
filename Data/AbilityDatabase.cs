@@ -938,10 +938,10 @@ namespace CompanionAI_v3.Data
             // AI가 2단계를 일관되게 사용하기 어려움 — Marker로 등록하여 1차 사용은 안전하게 허용
             { "033f85024e87491e9aad22b1b4d25c44", new AbilityInfo("033f85024e87491e9aad22b1b4d25c44", "VigilBeyondTime", AbilityTiming.Marker, flags: AbilityFlags.EnemyTarget) },
 
-            // Consolidation - 합류 (Overseer)
-            // 패밀리어 위치로 대시 (사이버이글 비행 중이면 MP 증가)
-            // AutoDetect: isMoveUnit → GapCloser 오분류 (적이 아닌 패밀리어로 이동) → PreCombatBuff로 명시
-            { "f9bdfe87ada64747aa0165adb7d48cef", new AbilityInfo("f9bdfe87ada64747aa0165adb7d48cef", "Consolidation", AbilityTiming.PreCombatBuff, flags: AbilityFlags.SelfTargetOnly) },
+            // Consolidation (Overseer): dashes the master to the familiar's position. A Cyber-Mastiff is usually
+            // biting an enemy, so as a leftover-AP "buff" it dropped the master into melee. Normal movement already
+            // keeps the master within familiar range, so the AI never casts it.
+            { "f9bdfe87ada64747aa0165adb7d48cef", new AbilityInfo("f9bdfe87ada64747aa0165adb7d48cef", "Consolidation", AbilityTiming.FamiliarOnly, flags: AbilityFlags.SelfTargetOnly) },
         };
 
         #endregion

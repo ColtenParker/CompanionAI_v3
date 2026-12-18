@@ -1052,6 +1052,7 @@ namespace CompanionAI_v3.Core
                     if (_lastProcessedRound == -1)
                     {
                         CombatReportCollector.Instance.OnCombatStart();
+                        Diagnostics.AbilityAuditDump.StartOnce();  // one-time ability_audit.tsv (also covers saves loaded mid-combat)
 
                         // ★ Tactical Memory: 전투 시작 시 유사 적 구성 기억 회상
                         if (Main.Settings?.EnableTacticalMemory ?? true)
