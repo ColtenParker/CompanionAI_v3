@@ -64,6 +64,11 @@ namespace CompanionAI_v3.GameInterface
 
             PositionScore _resultBest = null;
             var _searchTimer = System.Diagnostics.Stopwatch.StartNew();
+            var _tHitBonus = new System.Diagnostics.Stopwatch();
+            var _tHittable = new System.Diagnostics.Stopwatch();
+            var _tKill = new System.Diagnostics.Stopwatch();
+            var _tAoe = new System.Diagnostics.Stopwatch();
+            int _scoredCells = 0;
             try {
             // ★ v3.8.13: AI용 패스파인딩 사용 - 경로 위협 데이터(ProvokedAttacks, EnteredAoE) 포함
             var tiles = predictedMP > 0
@@ -199,8 +204,12 @@ namespace CompanionAI_v3.GameInterface
             // ★ v3.5.41: 경로 위험도 점수 추가 (Larian 방법론)
             // ★ v3.6.7: 명중률 기반 위치 보너스 추가
             // ★ v3.6.8: Scatter/근접 예외 처리 추가
+            // Damage prediction does not depend on the caster's cell: computed once per enemy, not per cell.
+            var damageByEnemy = new Dictionary<BaseUnitEntity, (int Min, int Max)>();
+
             foreach (var score in scores)
             {
+                _scoredCells++;
                 score.ThreatScore += CalculateThreatScore(unit, score.Node);
 
                 // ★ v3.10.0: 아군 밀집 패널티 (이동 위치 분산)
@@ -211,8 +220,7 @@ namespace CompanionAI_v3.GameInterface
 
                 // ★ v3.8.13: AI 셀에서 직접 경로 위험도 평가 (실제 위협 데이터 활용)
                 // AI 패스파인더가 이미 경로 상의 AoO, AoE 진입 횟수를 계산해둠
-                var originalTile = tiles.Values.FirstOrDefault(t =>
-                    t.Node == score.Node);
+                tiles.TryGetValue(score.Node, out var originalTile);
 
                 if (originalTile.Node != null)
                 {
@@ -229,7 +237,9 @@ namespace CompanionAI_v3.GameInterface
 
                 // ★ v3.9.26: 게임 실제 명중률 기반 위치 보너스 (Scatter/근접 예외)
                 // primaryAttack 있으면 GetHitChanceFromPosition 사용, 없으면 거리 밴드 폴백
+                _tHitBonus.Start();
                 score.HitChanceBonus = CalculateHitChanceBonus(score.Position, enemies, weaponRange, isScatter, isMelee, unit, primaryAttack);
+                _tHitBonus.Stop();
 
                 // ★ v3.28.0: 플랭킹 스코어 (원거리 — 적들의 후방/측면에서 사격 가능한 위치 선호)
                 {
@@ -249,8 +259,10 @@ namespace CompanionAI_v3.GameInterface
                 {
                     // allies가 있으면 scatter safety 반영한 정밀 카운트로 덮어쓰기
                     int initialLosCount = score.HittableEnemyCount;
+                    _tHittable.Start();
                     int realCount = CombatAPI.CountHittableEnemiesFromPosition(
                         unit, score.Node, enemies, primaryAttack, allies);
+                    _tHittable.Stop();
                     score.HittableEnemyCount = realCount;
 
                     // ★ v3.110.10: AttackScore도 실제 hittable count 기준으로 재계산.
@@ -280,6 +292,7 @@ namespace CompanionAI_v3.GameInterface
                 //   How: 위치 X 에서 적 e 에 대해 hitChance(X) × P(damage ≥ HP | hit) 계산 → KILL_OPP_VALUE 가중 가산.
                 //        hitChance 는 GetHitChanceFromPosition (게임 RuleCalculateHitChances + 가상 위치).
                 //        damage range 는 GetDamagePrediction (게임 RuleCalculateDamage; 위치 무관 보정).
+                _tKill.Start();
                 if (score.HittableEnemyCount > 0 && enemies != null && primaryAttack != null)
                 {
                     int priorityCount = 0;
@@ -313,12 +326,17 @@ namespace CompanionAI_v3.GameInterface
                         //   실제론 Cone 무기 사격선 안 아군이 있어 안전하지 않은 위치였음.
                         //   IsAttackSafeForTargetFromPosition 가 AoE 패턴 + 아군 위치 동시 검사 (단발 무기는 trivially true).
                         //   안전하지 않은 적은 killOpportunity 가산 안 함 — 실행 시 차단될 자리 보너스 주는 게 잘못된 신호.
-                        if (allies != null && !CombatHelpers.IsAttackSafeForTargetFromPosition(
-                                primaryAttack, score.Position, unit, enemy, allies))
-                            continue;
+                        //   The kill chance below is checked first: the safety check builds the attack's pattern
+                        //   and only matters for an enemy this attack could actually finish.
 
                         // === Phase C: 위치별 KillProbability ===
-                        var (minDmg, maxDmg, _) = CombatAPI.GetDamagePrediction(primaryAttack, enemy);
+                        if (!damageByEnemy.TryGetValue(enemy, out var dmg))
+                        {
+                            var (predMin, predMax, _) = CombatAPI.GetDamagePrediction(primaryAttack, enemy);
+                            dmg = (predMin, predMax);
+                            damageByEnemy[enemy] = dmg;
+                        }
+                        int minDmg = dmg.Min, maxDmg = dmg.Max;
                         if (maxDmg <= 0) continue;  // 데미지 0 능력 — 마무리 무관
 
                         int hp = enemy.Health?.HitPointsLeft ?? 100;
@@ -333,6 +351,10 @@ namespace CompanionAI_v3.GameInterface
                             pKillIfHit = (maxDmg - hp) / range;
                         }
                         else continue;  // 1타킬 불가 — 본 자리 보너스 무관 (다른 자리도 동일)
+
+                        if (allies != null && !CombatHelpers.IsAttackSafeForTargetFromPosition(
+                                primaryAttack, score.Position, unit, enemy, allies))
+                            continue;
 
                         // 위치별 명중률 — 게임 RuleCalculateHitChances + 가상 caster position
                         var hitInfo = CombatAPI.GetHitChanceFromPosition(primaryAttack, unit, score.Position, enemy);
@@ -355,6 +377,7 @@ namespace CompanionAI_v3.GameInterface
                     }
                     score.PriorityTargetBonus = priorityCount * 25f;
                 }
+                _tKill.Stop();
 
                 // BodyGuardBonus: enemies 와 무관, UnitPartBodyGuard.Defendant 거리만
                 {
@@ -412,6 +435,7 @@ namespace CompanionAI_v3.GameInterface
                 //   카시아 "눈꺼풀 없는 응시" (R=10, A=90) 같은 wide Cone 은 단일 사격 hittable=0 위치에서도
                 //   적을 잡을 수 있음. 가드는 옵션 B 의 핵심 가치를 차단함.
                 //   대체 가드: 위치 근처에 살아있는 적 1명이라도 있으면 평가 (사실상 모든 케이스).
+                _tAoe.Start();
                 if (rangedAoEAbilities != null && enemies != null)
                 {
                     // ★ v3.117.9 (옵션 B): 단일 nearest target 만이 아니라 top-N 후보 시도.
@@ -488,6 +512,7 @@ namespace CompanionAI_v3.GameInterface
                         score.AoeUnsafeBlockedCount = unsafeBlockedAbilities;
                     }
                 }
+                _tAoe.Stop();
 
                 // ★ v3.117.4: AoE-blocked 케이스 LowHPTargetBonus discount.
                 //   사용자 검증 (v3.117.3): Argenta 11명 hittable 자리 LowHP=+197 — 단발 사격 기준으로는 마무리 가능했지만
@@ -637,7 +662,9 @@ namespace CompanionAI_v3.GameInterface
                 // v3.117.54: 결과 deep clone snapshot → caller mutation 격리. null 도 캐싱 (no-result 도 valid 결과).
                 FindRangedCache[_cacheKey] = new BestPositionCacheEntry { Result = _resultBest?.Clone() };
                 if (_searchTimer.ElapsedMilliseconds >= 250)
-                    Log.Engine.Warn($"[Perf] FindRangedAttackPositionSync: {unit?.CharacterName} took {_searchTimer.ElapsedMilliseconds}ms (predictedMP={predictedMP:F1})");
+                    Log.Engine.Warn($"[Perf] FindRangedAttackPositionSync: {unit?.CharacterName} took {_searchTimer.ElapsedMilliseconds}ms " +
+                        $"(cells={_scoredCells}, hitChance={_tHitBonus.ElapsedMilliseconds}ms, hittable={_tHittable.ElapsedMilliseconds}ms, " +
+                        $"killChance={_tKill.ElapsedMilliseconds}ms, aoeCoverage={_tAoe.ElapsedMilliseconds}ms, predictedMP={predictedMP:F1})");
             }
         }
 

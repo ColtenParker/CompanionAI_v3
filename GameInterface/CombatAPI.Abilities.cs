@@ -1177,20 +1177,19 @@ namespace CompanionAI_v3.GameInterface
         }
 
         /// <summary>
-        /// ContextValue를 안전하게 평가 — Simple이면 직접 읽기, 아니면 Context로 Calculate 시도
-        /// 실패 시 int.MaxValue 반환
+        /// Reads a ContextValue that is fixed in the blueprint; any value the game resolves at attack time is
+        /// unknown here and returns int.MaxValue.
         /// </summary>
         private static int EvaluateContextValue(Kingmaker.UnitLogic.Mechanics.ContextValue cv, EntityFact fact)
         {
             if (cv == null) return int.MaxValue;
             if (cv.ValueType == Kingmaker.UnitLogic.Mechanics.ContextValueType.Simple)
                 return cv.Value;
-            try
-            {
-                var ctx = fact.MaybeContext;
-                if (ctx != null) return cv.Calculate(ctx);
-            }
-            catch { }
+
+            // Every other value type is resolved by the game during an actual attack (rank, shared values,
+            // caster/target properties). Outside one, ContextValue.Calculate returns 0 for Rank, and a property
+            // that needs the attack's target throws inside PropertyCalculator, which logs a stack trace and
+            // returns 0. A 0 here reads as "damage multiplier 0" = immune, so the value is reported as unknown.
             return int.MaxValue;
         }
 
