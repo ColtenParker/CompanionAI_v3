@@ -997,7 +997,12 @@ namespace CompanionAI_v3.Planning.Plans
             bool prefersApproach = situation.RangePreference == RangePreference.PreferMelee;
             bool needsApproach = prefersApproach && situation.HasLivingEnemies && !situation.HasMeleeHittableEnemies;
 
-            if (!hasMoveInPlan && (needsMovement || needsApproach) && canMove && remainingMP > 0)
+            // Moving to an attack position with no AP left cannot lead to an attack; replans would just shuffle the unit
+            bool canAttackAfterMove = remainingAP > 0 || CombatAPI.GetZeroAPAttacks(situation.Unit).Count > 0;
+            if (!canAttackAfterMove && (needsMovement || needsApproach) && !hasMoveInPlan)
+                Log.Planning.Info($"[Overseer] Phase 8: Skipping move - no AP left to attack afterwards");
+
+            if (!hasMoveInPlan && (needsMovement || needsApproach) && canMove && remainingMP > 0 && canAttackAfterMove)
             {
                 // ★ v3.8.13: 근접 선호시 적 접근, 아니면 사역마 사거리 내 이동
                 PlannedAction moveAction;
