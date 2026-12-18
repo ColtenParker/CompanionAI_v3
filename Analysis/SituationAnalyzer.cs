@@ -1048,6 +1048,10 @@ namespace CompanionAI_v3.Analysis
                         Log.Analysis.Debug($"[Analyzer] FamiliarOnly ability skipped: {CombatAPI.GetAbilityDisplayName(ability)}");
                         break;
 
+                    case AbilityTiming.ManualOnly:
+                    case AbilityTiming.DrawbackGated:
+                        break;
+
                     // DangerousAoE -> AvailableAttacks (주의해서 사용)
                     case AbilityTiming.DangerousAoE:
                         Log.Analysis.Debug($"[Analyzer] DangerousAoE: {CombatAPI.GetAbilityDisplayName(ability)} - added with caution");

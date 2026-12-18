@@ -232,6 +232,9 @@ namespace CompanionAI_v3.Planning.Plans
             var approachStance = PlanApproachStance(situation, preferOffensive: true);
             if (approachStance != null) actions.Add(approachStance);
 
+            // Phase 1.9: abilities with drawbacks, each weighed by its own rule
+            actions.AddRange(Planners.DrawbackAbilityPlanner.Plan(situation, ref remainingAP));
+
             // Phase 2: Heroic Act (Momentum 175+)
             var heroicAction = PlanHeroicAct(situation, ref remainingAP);
             if (heroicAction != null)
@@ -739,7 +742,7 @@ namespace CompanionAI_v3.Planning.Plans
             bool hasMoveBeforeAttack = CollectionHelper.Any(actions, a => a.Type == ActionType.Move);
             if (!hasMoveBeforeAttack)
             {
-                var clearMPRetreat = PlanPreemptiveRetreatForClearMPAbility(situation, ref remainingMP);
+                var clearMPRetreat = PlanPreemptiveRetreatForClearMPAbility(situation, remainingAP, ref remainingMP);
                 if (clearMPRetreat != null)
                 {
                     actions.Add(clearMPRetreat);

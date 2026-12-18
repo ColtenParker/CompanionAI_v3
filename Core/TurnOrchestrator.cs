@@ -1215,6 +1215,12 @@ namespace CompanionAI_v3.Core
                 return HandleExecutionFailure(unitName, turnState, result);
             }
 
+            if (success && nextAction.ReplanAfter)
+            {
+                turnState.Plan?.Cancel($"Replan after {nextAction.Ability?.Name ?? nextAction.Type.ToString()}");
+                Log.Engine.Info($"[Orchestrator] {unitName}: {nextAction.Ability?.Name} done - planning the rest of the turn from the new situation");
+            }
+
             // ★ v3.9.28: Continue 결과 시 즉시 다음 액션 실행 (Move 스킵 등)
             // 2-Phase 분산 재진입 없이 같은 프레임에서 다음 액션으로 진행
             if (result.Type == ResultType.Continue && ++skipCount <= maxSkips)

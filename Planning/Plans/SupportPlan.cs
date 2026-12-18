@@ -77,6 +77,9 @@ namespace CompanionAI_v3.Planning.Plans
             var approachStance = PlanApproachStance(situation, preferOffensive: false);
             if (approachStance != null) actions.Add(approachStance);
 
+            // Phase 1.9: abilities with drawbacks, each weighed by its own rule
+            actions.AddRange(Planners.DrawbackAbilityPlanner.Plan(situation, ref remainingAP));
+
             // Phase 2: 아군 힐 (사용자 설정 + Confidence 보정)
             // ★ v3.2.15: TeamBlackboard 기반 힐 대상 선택 (팀 전체 최적화)
             // ★ v3.11.2: Curve 기반 연속 보정 (기존 3단계 계단식 -20/0/+20 대체)
@@ -139,6 +142,17 @@ namespace CompanionAI_v3.Planning.Plans
                 if (aoeHealAction != null)
                 {
                     actions.Add(aoeHealAction);
+                }
+            }
+
+            // Phase 2.9: Navigator opening (Point of Curiosity → Lidless Stare) before buffs spend its AP
+            if (actions.Count == 0)
+            {
+                var opening = Planners.NavigatorComboPlanner.PlanOpening(situation, turnState, ref remainingAP);
+                if (opening != null)
+                {
+                    actions.AddRange(opening);
+                    return CreatePlanWithSnapshot(actions, TurnPriority.DirectAttack, "Support Navigator opening", situation);
                 }
             }
 
@@ -333,7 +347,7 @@ namespace CompanionAI_v3.Planning.Plans
             // 공격 전에 안전 위치로 이동해야 함 (BasePlan.PlanPreemptiveRetreatForClearMPAbility 활성화)
             if (!actions.Any(a => a.Type == ActionType.Move))
             {
-                var clearMPRetreat = PlanPreemptiveRetreatForClearMPAbility(situation, ref remainingMP);
+                var clearMPRetreat = PlanPreemptiveRetreatForClearMPAbility(situation, remainingAP, ref remainingMP);
                 if (clearMPRetreat != null)
                 {
                     actions.Add(clearMPRetreat);

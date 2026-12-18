@@ -44,7 +44,7 @@ namespace CompanionAI_v3.GameInterface
                     return false;
                 }
 
-                if (IsRandomTargetAbilityUnsafe(ability, out reason))
+                if (IsAllyHittingAbilityUnsafe(ability, out reason))
                     return false;
 
                 // 기본 타겟 검증
@@ -716,20 +716,20 @@ namespace CompanionAI_v3.GameInterface
         /// ★ v3.0.17: 공격성 능력인지 확인 (적만 타겟 가능)
         /// </summary>
         /// <summary>
-        /// True if the ability attacks random creatures around the caster, allies included
-        /// (AbilityInfo.RandomTargetRadiusTiles), and an ally is inside that radius.
+        /// True if the ability hits creatures around the caster regardless of side (AbilityInfo.AllyHitRadiusTiles)
+        /// and an ally is inside that radius.
         /// </summary>
-        public static bool IsRandomTargetAbilityUnsafe(AbilityData ability, out string reason)
+        public static bool IsAllyHittingAbilityUnsafe(AbilityData ability, out string reason)
         {
             reason = null;
-            int radius = AbilityDatabase.GetInfo(ability)?.RandomTargetRadiusTiles ?? 0;
+            int radius = AbilityDatabase.GetInfo(ability)?.AllyHitRadiusTiles ?? 0;
             if (radius <= 0) return false;
             if (!(ability.Caster is BaseUnitEntity caster)) return false;
 
             foreach (var ally in GetAllies(caster))
             {
                 if (GetDistanceInTiles(caster, ally) > radius) continue;
-                reason = $"Random targets within {radius} cells would include ally {ally.CharacterName}";
+                reason = $"Hits everything within {radius} cells, including ally {ally.CharacterName}";
                 return true;
             }
             return false;
@@ -741,7 +741,8 @@ namespace CompanionAI_v3.GameInterface
             try
             {
                 // Familiar commands are planned by the familiar phases only, never as the master's own attack
-                if (AbilityDatabase.GetTiming(ability) == AbilityTiming.FamiliarOnly) return false;
+                var timing = AbilityDatabase.GetTiming(ability);
+                if (timing == AbilityTiming.FamiliarOnly || timing == AbilityTiming.ManualOnly || timing == AbilityTiming.DrawbackGated) return false;
                 var bp = ability.Blueprint;
                 return bp.CanTargetEnemies && !bp.CanTargetFriends;
             }

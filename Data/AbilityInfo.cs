@@ -124,6 +124,12 @@ namespace CompanionAI_v3.Data
         /// <summary>★ v3.7.27: 사역마 전용 능력 - FamiliarAbilities에서만 처리 (MultiTarget 등)</summary>
         FamiliarOnly,
 
+        /// <summary>Never used by the AI on its own: drawbacks it cannot weigh (self-harm, lasting debuffs) or out-of-combat effects (respec)</summary>
+        ManualOnly,
+
+        /// <summary>Has a drawback: planned only by DrawbackAbilityPlanner / NavigatorComboPlanner, which weigh it</summary>
+        DrawbackGated,
+
         /// <summary>★ v3.7.73: CC 스킬 - 군중 제어 (Stun, Paralysis 등)</summary>
         CrowdControl,
 

@@ -76,5 +76,8 @@ namespace CompanionAI_v3.Core
 
         /// <summary>★ v3.82.0: string - PlanSummarizer 출력 (TrainingDataCollector용)</summary>
         public const string TrainingPlanSummary = "TrainingPlanSummary";
+
+        /// <summary>bool - Navigator used Point of Curiosity this turn to group enemies for Lidless Stare</summary>
+        public const string NavigatorPullUsed = "NavigatorPullUsed";
     }
 }

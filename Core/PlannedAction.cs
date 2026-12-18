@@ -70,6 +70,12 @@ namespace CompanionAI_v3.Core
         public bool RequiresEnemyOccupancy { get; set; } = true;
 
         /// <summary>
+        /// The rest of the turn depends on this action's outcome (enemies pulled, AP costs changed): once it succeeds
+        /// the orchestrator cancels the plan so the next tick plans afresh from the new situation.
+        /// </summary>
+        public bool ReplanAfter { get; set; }
+
+        /// <summary>
         /// A landing-damage leap that lands next to no enemy as a step of a chain toward one.
         /// The chain needs a fresh plan after landing, so nothing that ends the turn may follow it in the same plan.
         /// </summary>

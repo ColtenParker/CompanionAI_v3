@@ -33,6 +33,12 @@ namespace CompanionAI_v3.Core
         /// <summary>남은 행동 수</summary>
         public int RemainingActionCount => _actionQueue.Count;
 
+        /// <summary>
+        /// A Move from this plan has been handed out: distance changes since the plan was made are (at least
+        /// partly) the plan's own doing, e.g. stepping into range of a cone it is about to cast.
+        /// </summary>
+        public bool HasDispatchedMove { get; private set; }
+
         /// <summary>모든 행동 완료 여부</summary>
         public bool IsComplete => _actionQueue.Count == 0;
 
@@ -112,7 +118,9 @@ namespace CompanionAI_v3.Core
             if (_actionQueue.Count == 0)
                 return null;
 
-            return _actionQueue.Dequeue();
+            var next = _actionQueue.Dequeue();
+            if (next.Type == ActionType.Move) HasDispatchedMove = true;
+            return next;
         }
 
         /// <summary>
@@ -277,7 +285,9 @@ namespace CompanionAI_v3.Core
             }
 
             // 2-2. 원거리 캐릭터 위협 상황 변화
-            if (currentSituation.PrefersRanged && Priority != TurnPriority.Retreat)
+            // Skipped after the plan's own move: it chose to close the distance (e.g. into cone range) and
+            // replanning here throws away the attack it moved for.
+            if (currentSituation.PrefersRanged && Priority != TurnPriority.Retreat && !HasDispatchedMove)
             {
                 if (CombatAPI.MetersToTiles(InitialNearestEnemyDistance) > currentSituation.MinSafeDistance &&
                     currentSituation.NearestEnemyDistanceTiles <= currentSituation.MinSafeDistance)

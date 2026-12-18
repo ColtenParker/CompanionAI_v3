@@ -201,7 +201,7 @@ namespace CompanionAI_v3.Planning.Plans
         /// ★ v3.0.56: ClearMPAfterUse 능력 사용 전 선제적 후퇴 계획
         /// 위험 상황에서 MP를 전부 소모하는 능력을 쓰기 전에 먼저 안전 확보
         /// </summary>
-        protected PlannedAction PlanPreemptiveRetreatForClearMPAbility(Situation situation, ref float remainingMP)
+        protected PlannedAction PlanPreemptiveRetreatForClearMPAbility(Situation situation, float remainingAP, ref float remainingMP)
         {
             // 이미 이동했거나 이동 불가
             if (situation.HasMovedThisTurn || !situation.CanMove || situation.CurrentMP <= 0)
@@ -213,12 +213,22 @@ namespace CompanionAI_v3.Planning.Plans
 
             if (clearMPAbility == null) return null;
 
+            // The retreat only serves the ability: pointless if the plan can no longer afford it
+            if (CombatAPI.GetAbilityAPCost(clearMPAbility) > remainingAP) return null;
+
             // 선제적 이동 필요 여부 확인
             if (!UtilityScorer.ShouldMoveBeforeClearMPAbility(situation, clearMPAbility))
                 return null;
 
             // 후퇴 위치 찾기
             var retreatAction = MovementPlanner.PlanRetreat(situation);
+            var retreatDest = retreatAction?.MoveDestination ?? retreatAction?.Target?.Point;
+            if (retreatDest.HasValue && !CanReachAnyEnemyFrom(clearMPAbility, retreatDest.Value, situation))
+            {
+                // A short cone (Lidless Stare) cast from a retreat spot hits nothing: cast it from here instead
+                Log.Planning.Info($"[{RoleName}] Preemptive retreat skipped: {clearMPAbility.Name} could not reach an enemy from there");
+                return null;
+            }
             if (retreatAction != null)
             {
                 Log.Planning.Info($"[{RoleName}] ★ Preemptive retreat before {clearMPAbility.Name} (ClearMPAfterUse)");
@@ -226,6 +236,20 @@ namespace CompanionAI_v3.Planning.Plans
             }
 
             return retreatAction;
+        }
+
+        /// <summary>True if an enemy is within the ability's reach (pattern radius for directional AoEs) from the position.</summary>
+        private static bool CanReachAnyEnemyFrom(AbilityData ability, UnityEngine.Vector3 position, Situation situation)
+        {
+            float reach = CombatAPI.GetActualIsDirectional(ability)
+                ? CombatAPI.GetAoERadius(ability)
+                : CombatAPI.GetAbilityRangeInTiles(ability);
+            foreach (var enemy in situation.Enemies)
+            {
+                if (enemy == null || !enemy.IsConscious) continue;
+                if (CombatAPI.MetersToTiles(UnityEngine.Vector3.Distance(position, enemy.Position)) <= reach) return true;
+            }
+            return false;
         }
 
         /// <summary>

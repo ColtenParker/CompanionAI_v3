@@ -39,14 +39,14 @@ namespace CompanionAI_v3.Data
             public AbilityFlags Flags { get; }
 
             /// <summary>
-            /// Cells around the caster in which the ability picks random targets, allies included
-            /// (0 = not a random-target ability). Unusable while any ally is inside (CombatAPI.CanUseAbilityOn).
+            /// Cells around the caster in which the ability hits or randomly targets creatures of either side
+            /// (0 = none). Unusable while any ally is inside (CombatAPI.CanUseAbilityOn).
             /// </summary>
-            public int RandomTargetRadiusTiles { get; }
+            public int AllyHitRadiusTiles { get; }
 
             public AbilityInfo(string guid, string name, AbilityTiming timing,
                 float hpThreshold = 0f, float targetHP = 0f, AbilityFlags flags = AbilityFlags.None,
-                int randomTargetRadiusTiles = 0)
+                int allyHitRadiusTiles = 0)
             {
                 Guid = guid;
                 Name = name;
@@ -54,7 +54,7 @@ namespace CompanionAI_v3.Data
                 HPThreshold = hpThreshold;
                 TargetHPThreshold = targetHP;
                 Flags = flags;
-                RandomTargetRadiusTiles = randomTargetRadiusTiles;
+                AllyHitRadiusTiles = allyHitRadiusTiles;
             }
 
             public bool IsSingleUse => (Flags & AbilityFlags.SingleUse) != 0;
@@ -274,9 +274,44 @@ namespace CompanionAI_v3.Data
             { "95c502e72a6743d1ad0cbadf13051225", new AbilityInfo("95c502e72a6743d1ad0cbadf13051225", "EaglePet_AerialRush_Ability", AbilityTiming.FamiliarOnly) },
             { "d830b9fd0e7240139d3f7381fa308ab7", new AbilityInfo("d830b9fd0e7240139d3f7381fa308ab7", "EaglePet_AerialRush_Ascended_Ability", AbilityTiming.FamiliarOnly) },
 
+
+            // ── Coverage audit (ability_audit.tsv) ──
+            // Never auto-cast (out of combat) / drawback abilities weighed only by DrawbackAbilityPlanner and NavigatorComboPlanner
+            { "781913c543fe4a63ba54949f8c990ef5", new AbilityInfo("781913c543fe4a63ba54949f8c990ef5", "Common_Respec_Ability", AbilityTiming.ManualOnly) },
+            { "84927ce321304848a1e3ce85cd69d803", new AbilityInfo("84927ce321304848a1e3ce85cd69d803", "Cassia_Insanity_Ability", AbilityTiming.DrawbackGated) },
+            { "eee557ad43424730967029f9b661ef1e", new AbilityInfo("eee557ad43424730967029f9b661ef1e", "Jae_Insanity_Ability", AbilityTiming.DrawbackGated) },
+            { "10c621946e0f42c28207cf2c3425a2c6", new AbilityInfo("10c621946e0f42c28207cf2c3425a2c6", "DarkestHour_Tortures_Insanity_Ability", AbilityTiming.DrawbackGated) },
+            { "494d85f6ee314a5ba31077a3848ec7d0", new AbilityInfo("494d85f6ee314a5ba31077a3848ec7d0", "Idira_Insanity_Ability", AbilityTiming.DrawbackGated) },
+            // Overseer commands to Psyber-Raven / Cyber-Eagle / Servo-skull / Cyber-Mastiff: planned only from
+            // situation.FamiliarAbilities; otherwise they read as the master's own attacks and buffs
+            { "7962a71f962946258a64df9cd4b7c36a", new AbilityInfo("7962a71f962946258a64df9cd4b7c36a", "RavenPet_Concentrate_Ability", AbilityTiming.FamiliarOnly) },
+            { "5f6ef4bf13754f7285ac540bfd2ee80f", new AbilityInfo("5f6ef4bf13754f7285ac540bfd2ee80f", "RavenPet_Redirect_Ability", AbilityTiming.FamiliarOnly) },
+            { "40bc0f9310894ee2ace0d60daafa3c19", new AbilityInfo("40bc0f9310894ee2ace0d60daafa3c19", "EaglePet_BlindingDive_Ability", AbilityTiming.FamiliarOnly) },
+            { "9cea4a0c57c448f7a90c44998745bf96", new AbilityInfo("9cea4a0c57c448f7a90c44998745bf96", "EaglePet_ObstructVision_Ability", AbilityTiming.FamiliarOnly) },
+            { "ce847cb6b6074a528eaf4cc4479d4db0", new AbilityInfo("ce847cb6b6074a528eaf4cc4479d4db0", "EaglePet_Screen_Ability", AbilityTiming.FamiliarOnly) },
+            { "b1ad536a308a4cb49e0c1c4d31c3ee25", new AbilityInfo("b1ad536a308a4cb49e0c1c4d31c3ee25", "MastiffPet_Jump_New_Ability", AbilityTiming.FamiliarOnly) },
+            { "1bdeaab7c66c44a09357141ff127f5ba", new AbilityInfo("1bdeaab7c66c44a09357141ff127f5ba", "MastiffPet_Growl_Ability", AbilityTiming.FamiliarOnly) },
+            // Abilities that hit every creature in their area, allies included
+            { "87be0b4299564f34802f8b339bba05fd", new AbilityInfo("87be0b4299564f34802f8b339bba05fd", "PsychicAssault", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous) },
+            { "bf7ae08a8fdf4132ada27388339fcf89", new AbilityInfo("bf7ae08a8fdf4132ada27388339fcf89", "Zealot_ChainingSweep_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous) },
+            { "1de6126f0cfc404691f49f43d19cc22f", new AbilityInfo("1de6126f0cfc404691f49f43d19cc22f", "Zealot_StrikingWave_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous) },
+            { "e68ac4d106ab4202bcc9f518cbb3b4f2", new AbilityInfo("e68ac4d106ab4202bcc9f518cbb3b4f2", "Zealot_Keystone_ZealousThrow_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous) },
+            // Shattering chains Thunderous Echo from creature to creature within 1 cell: an ally within 2 cells of the
+            // Zealot (adjacent to a hit creature) can be caught. Unchained Punishment hits all adjacent creatures.
+            { "0994bb2bd5a942de8df25e8476ecf73e", new AbilityInfo("0994bb2bd5a942de8df25e8476ecf73e", "Zealot_Shattering_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous | AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
+            { "966fd5ecd9e7431095e94a4506aa73ed", new AbilityInfo("966fd5ecd9e7431095e94a4506aa73ed", "Zealot_Ultimate_Ability", AbilityTiming.HeroicAct, flags: AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
+            { "81ab147960504518bc651860e3f731c5", new AbilityInfo("81ab147960504518bc651860e3f731c5", "Zealot_Ultimate_Ability_Desperate", AbilityTiming.DesperateMeasure, flags: AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
+            // Crowd control / taunt / marker
+            { "37a95446c4e74c77bf46439923527646", new AbilityInfo("37a95446c4e74c77bf46439923527646", "LureAbility", AbilityTiming.Debuff, flags: AbilityFlags.EnemyTarget) },
+            { "83ba6c3c742242889a5e7e466f0fe5d5", new AbilityInfo("83ba6c3c742242889a5e7e466f0fe5d5", "Zealot_SacrificeThyself_Ability", AbilityTiming.Taunt, flags: AbilityFlags.SelfTargetOnly) },
+            { "e2af8c0124f94ca5b9a8b3f91982908a", new AbilityInfo("e2af8c0124f94ca5b9a8b3f91982908a", "Assassin_Keystone_Ability", AbilityTiming.Marker, flags: AbilityFlags.EnemyTarget) },
+            // Second-weapon variants of registered main-hand abilities
+            { "fc2a9216b0d94e82a6e280175d47bc50", new AbilityInfo("fc2a9216b0d94e82a6e280175d47bc50", "KillingEdge_SecondHand", AbilityTiming.Finisher, targetHP: 50f, flags: AbilityFlags.EnemyTarget) },
+            { "16de22d7b144415f8c80d8294bd6256c", new AbilityInfo("16de22d7b144415f8c80d8294bd6256c", "DeathWhisper_SecondHand", AbilityTiming.Normal, flags: AbilityFlags.EnemyTarget | AbilityFlags.IsWeaponAttack) },
+
             // Ulfar's Unbridled Ferocity: Go for the Throat on a random creature within 9 cells, ally or enemy, 5 times
             { "61ec1e422e7d44c19bdddc90be8c7e94", new AbilityInfo("61ec1e422e7d44c19bdddc90be8c7e94", "Ulfar_Insanity_Ability", AbilityTiming.PreAttackBuff,
-                flags: AbilityFlags.SelfTargetOnly, randomTargetRadiusTiles: 9) },
+                flags: AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 9) },
 
             // Cyber-Mastiff commands the master gives (the mastiff does the damage). Planned only by the familiar
             // phases (PlanFamiliarApprehend etc.); otherwise they read as the master's own attacks and replace his weapons.

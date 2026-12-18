@@ -77,6 +77,9 @@ namespace CompanionAI_v3.Planning.Plans
             var approachStance = PlanApproachStance(situation, preferOffensive: true);
             if (approachStance != null) actions.Add(approachStance);
 
+            // Phase 1.9: abilities with drawbacks, each weighed by its own rule
+            actions.AddRange(Planners.DrawbackAbilityPlanner.Plan(situation, ref remainingAP));
+
             // ══════════════════════════════════════════════════════════════
             // Phase 2: HeroicAct/Overcharge FIRST ★핵심★
             // Raven WarpRelay 전에 Momentum 활성화 필수!
@@ -734,7 +737,7 @@ namespace CompanionAI_v3.Planning.Plans
             bool hasMoveInPlanOverseer = CollectionHelper.Any(actions, a => a.Type == ActionType.Move);
             if (!hasMoveInPlanOverseer)
             {
-                var clearMPRetreat = PlanPreemptiveRetreatForClearMPAbility(situation, ref remainingMP);
+                var clearMPRetreat = PlanPreemptiveRetreatForClearMPAbility(situation, remainingAP, ref remainingMP);
                 if (clearMPRetreat != null)
                 {
                     actions.Add(clearMPRetreat);
