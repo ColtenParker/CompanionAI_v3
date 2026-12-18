@@ -69,6 +69,7 @@ namespace CompanionAI_v3.GameInterface
             var _tKill = new System.Diagnostics.Stopwatch();
             var _tAoe = new System.Diagnostics.Stopwatch();
             int _scoredCells = 0;
+            int _aoeScoredCells = 0;
             try {
             // ★ v3.8.13: AI용 패스파인딩 사용 - 경로 위협 데이터(ProvokedAttacks, EnteredAoE) 포함
             var tiles = predictedMP > 0
@@ -424,108 +425,6 @@ namespace CompanionAI_v3.GameInterface
                     score.AllyProtectionBonus = bonus;
                 }
 
-                // ★ v3.116.8 옵션 B / v3.116.9 fix: 원거리 AoE Coverage Score (Cone/Ray/Sector).
-                //   단발 사격 평가에 묻히던 "Cone 5명 vs 1명" 차이를 위치 점수에 명시 반영.
-                //   가장 가까운 살아있는 적을 패턴 조준점으로 잡고, 그 패턴 안에 추가로 잡히는 적 수에 보너스.
-                //   MeleeAoESplashBonus (v3.8.50, FindMeleeAttackPositionSync) 의 ranged 대응판 — 동일 가중치 12.
-                //   단일 적만 잡히는 위치(splash<2)는 보너스 0 — AttackScore 가 이미 처리.
-                //   v3.116.9: rangedAoEAbilities (primary 와 별개 탐색, 무기+스킬 모두 포함) 사용.
-                //   다중 AoE 능력 보유 시 각각 평가 후 MAX coverage 사용.
-                //   v3.116.11: HittableEnemyCount > 0 가드 제거. 단일 사격 LOS+사거리 와 Cone coverage 는 별개:
-                //   카시아 "눈꺼풀 없는 응시" (R=10, A=90) 같은 wide Cone 은 단일 사격 hittable=0 위치에서도
-                //   적을 잡을 수 있음. 가드는 옵션 B 의 핵심 가치를 차단함.
-                //   대체 가드: 위치 근처에 살아있는 적 1명이라도 있으면 평가 (사실상 모든 케이스).
-                _tAoe.Start();
-                if (rangedAoEAbilities != null && enemies != null)
-                {
-                    // ★ v3.117.9 (옵션 B): 단일 nearest target 만이 아니라 top-N 후보 시도.
-                    //   이전: nearest enemy 1명만 cone target → 더 좋은 회전 자리 놓침
-                    //   현재: 가장 가까운 적 top-3 candidate 모두 시도, 최대 점수 채택
-                    //   비용: 위치 × ability × candidate (3) — 약 3 배. 30 위치 × 3 ability × 3 후보 = 270 calls.
-                    var aliveEnemies = new List<BaseUnitEntity>();
-                    foreach (var e in enemies)
-                    {
-                        if (e != null && !e.LifeState.IsDead) aliveEnemies.Add(e);
-                    }
-                    if (aliveEnemies.Count > 0)
-                    {
-                        // top-3 by distance to score.Position
-                        aliveEnemies.Sort((a, b) =>
-                            Vector3.Distance(score.Position, a.Position).CompareTo(
-                                Vector3.Distance(score.Position, b.Position)));
-                        int candidateCount = Math.Min(3, aliveEnemies.Count);
-
-                        int maxAoeCount = 0;
-                        AbilityData bestAoeAbility = null;
-                        int unsafeBlockedAbilities = 0;  // ability 단위 — 모든 candidate 차단 시 +1
-
-                        // The ally-safety check and the pattern count both build the ability's pattern, which is
-                        // the expensive part of this search (hundreds of cells x abilities x candidates). Each is
-                        // skipped only where it cannot change the score:
-                        //  - a directional pattern starts at the caster, so when fewer than 2 enemies are within
-                        //    its radius of this cell it cannot earn the coverage bonus;
-                        //  - safety is checked only for a count that would raise the ability's best, or while the
-                        //    LowHPTargetBonus discount below still needs to know whether any aim is safe.
-                        bool needSafeAim = score.LowHPTargetBonus > 0;
-                        for (int ai = 0; ai < rangedAoEAbilities.Count; ai++)
-                        {
-                            int abilityMaxCount = 0;
-                            bool foundSafeForAbility = false;
-                            bool foundUnsafeForAbility = false;
-                            bool canCover = CanCoverTwoEnemies(rangedAoEPatternInfos[ai], score.Position, aliveEnemies);
-
-                            for (int ci = 0; ci < candidateCount; ci++)
-                            {
-                                var candidate = aliveEnemies[ci];
-                                int aoeCount = canCover
-                                    ? CombatAPI.CountEnemiesInPattern(rangedAoEAbilities[ai], candidate.Position, score.Position, enemies)
-                                    : 0;
-                                bool raisesBest = aoeCount >= 2 && aoeCount > abilityMaxCount;
-                                bool needSafety = raisesBest || (needSafeAim && !foundSafeForAbility);
-                                if (!needSafety) continue;
-
-                                // ★ v3.116.12: 아군 안전 체크 — 이 candidate 향해 cast 시 아군 피격?
-                                if (allies != null && !CombatHelpers.IsAttackSafeForTargetFromPosition(
-                                        rangedAoEAbilities[ai], score.Position, unit, candidate, allies))
-                                {
-                                    foundUnsafeForAbility = true;
-                                    continue;  // 이 candidate 스킵, 다음 후보 시도
-                                }
-
-                                foundSafeForAbility = true;
-                                if (aoeCount > abilityMaxCount) abilityMaxCount = aoeCount;
-                            }
-
-                            if (foundUnsafeForAbility && !foundSafeForAbility) unsafeBlockedAbilities++;
-                            if (abilityMaxCount > maxAoeCount)
-                            {
-                                maxAoeCount = abilityMaxCount;
-                                bestAoeAbility = rangedAoEAbilities[ai];
-                            }
-                        }
-
-                        if (maxAoeCount >= 2)
-                            score.AoeHitCountBonus = (maxAoeCount - 1) * 12f;
-                        // ★ v3.116.10 진단: best ability + splash 카운트 score 에 임시 저장
-                        score.BestAoeAbility = bestAoeAbility;
-                        score.BestAoeSplash = maxAoeCount;
-                        score.AoeUnsafeBlockedCount = unsafeBlockedAbilities;
-                    }
-                }
-                _tAoe.Stop();
-
-                // ★ v3.117.4: AoE-blocked 케이스 LowHPTargetBonus discount.
-                //   사용자 검증 (v3.117.3): Argenta 11명 hittable 자리 LowHP=+197 — 단발 사격 기준으로는 마무리 가능했지만
-                //   실제 의도는 Cone/Ray 사용. 이 자리에서 모든 AoE 능력이 아군 차단됨 → 단발 backup 가치만 남음.
-                //   Why: 단발 사격 LowHP 풀가산은 misleading — AoE 가 unit 의 high-value 공격인데 차단되면
-                //        position 의 진짜 가치는 단발 backup 만. 절반 discount 로 신호 보정.
-                //   Apply: 모든 AoE 능력 차단 (unsafeBlocked == count) AND unit 이 AoE 보유 시.
-                if (rangedAoEAbilities != null && rangedAoEAbilities.Count > 0
-                    && score.AoeUnsafeBlockedCount == rangedAoEAbilities.Count
-                    && score.LowHPTargetBonus > 0)
-                {
-                    score.LowHPTargetBonus *= 0.5f;
-                }
 
                 // ★ v3.74.2: 진동 방지 — 이전 위치 근처로 되돌아가면 패널티
                 if (lastMoveOrigin.HasValue)
@@ -549,19 +448,50 @@ namespace CompanionAI_v3.GameInterface
             // Hide-safe 분기는 Argenta 케이스 같은 "Tier 2 노출 폴백" 차단용 — 안전한 hittable 자리가
             // 있는데 DistanceScore 만 부족해서 Tier 2 로 떨어져 노출 타일이 선택되는 결함 방지.
             const float HIDE_SAFE_RATIO = 0.8f;  // 80% 적이 ≥Full LOS 차단되는 자리 = 안전
-            var best = CollectionHelper.MaxByWhere(scores,
-                s => s.CanStand && s.HittableEnemyCount > 0
+            Func<PositionScore, bool> tierHittableOptimal = s => s.CanStand && s.HittableEnemyCount > 0
                      && (s.DistanceScore >= 20f
-                         || (s.HideFullRatio >= HIDE_SAFE_RATIO && s.DistanceScore > 0f)),
-                s => s.TotalScore);
+                         || (s.HideFullRatio >= HIDE_SAFE_RATIO && s.DistanceScore > 0f));
+            Func<PositionScore, bool> tierHittableClose = s => s.CanStand && s.HittableEnemyCount > 0 && s.DistanceScore > 0f;
+            Func<PositionScore, bool> tierHittableRisky = s => s.CanStand && s.HittableEnemyCount > 0 && s.DistanceScore >= 0f;
+            Func<PositionScore, bool> tierLosOptimal = s => s.CanStand && s.HasLosToEnemy && s.DistanceScore >= 20f;
+            Func<PositionScore, bool> tierLosRisky = s => s.CanStand && s.HasLosToEnemy && s.DistanceScore >= 0f;
+
+            // AoE coverage is the expensive part of the score (a pattern per cell x ability x aim), so it is scored
+            // only where it can change the result. Tier membership does not depend on it, so only the first
+            // non-empty tier competes. Within it, cells are scored best first; the bonus is at most 12 per extra
+            // enemy hit, so once a cell's score plus that maximum is below the best scored total, no remaining cell
+            // can win. The selection below therefore picks the same cell as scoring every cell would.
+            if (rangedAoEAbilities != null && enemies != null)
+            {
+                _tAoe.Start();
+                Func<PositionScore, bool> competing = null;
+                foreach (var tier in new[] { tierHittableOptimal, tierHittableClose, tierHittableRisky, tierLosOptimal, tierLosRisky })
+                {
+                    if (scores.Any(sc => sc != null && tier(sc))) { competing = tier; break; }
+                }
+                if (competing != null)
+                {
+                    int enemyCount = enemies.Count(e => e != null);  // the pattern count is over this whole list
+                    float maxCoverageBonus = Math.Max(0, enemyCount - 1) * 12f;
+                    float bestTotal = float.MinValue;
+                    foreach (var cell in scores.Where(sc => sc != null && competing(sc)).OrderByDescending(sc => sc.TotalScore).ToList())
+                    {
+                        if (cell.TotalScore + maxCoverageBonus < bestTotal) break;
+                        ScoreRangedAoECoverage(cell, unit, enemies, allies, rangedAoEAbilities, rangedAoEPatternInfos);
+                        _aoeScoredCells++;
+                        if (cell.TotalScore > bestTotal) bestTotal = cell.TotalScore;
+                    }
+                }
+                _tAoe.Stop();
+            }
+
+            var best = CollectionHelper.MaxByWhere(scores, tierHittableOptimal, s => s.TotalScore);
             if (best != null)
                 selectedBy = best.DistanceScore >= 20f ? "hittable-optimal" : "hittable-safe";
 
             if (best == null)
             {
-                best = CollectionHelper.MaxByWhere(scores,
-                    s => s.CanStand && s.HittableEnemyCount > 0 && s.DistanceScore > 0f,
-                    s => s.TotalScore);
+                best = CollectionHelper.MaxByWhere(scores, tierHittableClose, s => s.TotalScore);
                 if (best != null) selectedBy = "hittable-close";
             }
 
@@ -571,9 +501,7 @@ namespace CompanionAI_v3.GameInterface
             // (DistanceScore < 0 = nearestEnemyDist < minSafeDistance → 위험 지역)
             if (best == null)
             {
-                best = CollectionHelper.MaxByWhere(scores,
-                    s => s.CanStand && s.HittableEnemyCount > 0 && s.DistanceScore >= 0f,
-                    s => s.TotalScore);
+                best = CollectionHelper.MaxByWhere(scores, tierHittableRisky, s => s.TotalScore);
                 if (best != null) selectedBy = "hittable-risky";
             }
 
@@ -581,18 +509,14 @@ namespace CompanionAI_v3.GameInterface
             if (best == null)
             {
                 if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: No hittable position found, fallback to LOS-based");
-                best = CollectionHelper.MaxByWhere(scores,
-                    s => s.CanStand && s.HasLosToEnemy && s.DistanceScore >= 20f,
-                    s => s.TotalScore);
+                best = CollectionHelper.MaxByWhere(scores, tierLosOptimal, s => s.TotalScore);
                 if (best != null) selectedBy = "los-optimal";
             }
 
             // ★ v3.8.45: LOS 폴백도 MinSafeDistance 준수
             if (best == null)
             {
-                best = CollectionHelper.MaxByWhere(scores,
-                    s => s.CanStand && s.HasLosToEnemy && s.DistanceScore >= 0f,
-                    s => s.TotalScore);
+                best = CollectionHelper.MaxByWhere(scores, tierLosRisky, s => s.TotalScore);
                 if (best != null) selectedBy = "los-risky";
             }
 
@@ -664,7 +588,7 @@ namespace CompanionAI_v3.GameInterface
                 if (_searchTimer.ElapsedMilliseconds >= 250)
                     Log.Engine.Warn($"[Perf] FindRangedAttackPositionSync: {unit?.CharacterName} took {_searchTimer.ElapsedMilliseconds}ms " +
                         $"(cells={_scoredCells}, hitChance={_tHitBonus.ElapsedMilliseconds}ms, hittable={_tHittable.ElapsedMilliseconds}ms, " +
-                        $"killChance={_tKill.ElapsedMilliseconds}ms, aoeCoverage={_tAoe.ElapsedMilliseconds}ms, predictedMP={predictedMP:F1})");
+                        $"killChance={_tKill.ElapsedMilliseconds}ms, aoeCoverage={_tAoe.ElapsedMilliseconds}ms/{_aoeScoredCells} cells, predictedMP={predictedMP:F1})");
             }
         }
 
@@ -687,6 +611,115 @@ namespace CompanionAI_v3.GameInterface
                 if (++inReach >= 2) return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Ranged AoE coverage bonus for one cell (and the LowHPTargetBonus discount when every AoE aim from it
+        /// would hit an ally). Scored only for cells that can still win the selection, see FindRangedAttackPositionSync.
+        /// </summary>
+        private static void ScoreRangedAoECoverage(PositionScore score, BaseUnitEntity unit, List<BaseUnitEntity> enemies,
+            List<BaseUnitEntity> allies, List<AbilityData> rangedAoEAbilities, List<CombatAPI.PatternInfo> rangedAoEPatternInfos)
+        {
+            // ★ v3.116.8 옵션 B / v3.116.9 fix: 원거리 AoE Coverage Score (Cone/Ray/Sector).
+            //   단발 사격 평가에 묻히던 "Cone 5명 vs 1명" 차이를 위치 점수에 명시 반영.
+            //   가장 가까운 살아있는 적을 패턴 조준점으로 잡고, 그 패턴 안에 추가로 잡히는 적 수에 보너스.
+            //   MeleeAoESplashBonus (v3.8.50, FindMeleeAttackPositionSync) 의 ranged 대응판 — 동일 가중치 12.
+            //   단일 적만 잡히는 위치(splash<2)는 보너스 0 — AttackScore 가 이미 처리.
+            //   v3.116.9: rangedAoEAbilities (primary 와 별개 탐색, 무기+스킬 모두 포함) 사용.
+            //   다중 AoE 능력 보유 시 각각 평가 후 MAX coverage 사용.
+            //   v3.116.11: HittableEnemyCount > 0 가드 제거. 단일 사격 LOS+사거리 와 Cone coverage 는 별개:
+            //   카시아 "눈꺼풀 없는 응시" (R=10, A=90) 같은 wide Cone 은 단일 사격 hittable=0 위치에서도
+            //   적을 잡을 수 있음. 가드는 옵션 B 의 핵심 가치를 차단함.
+            //   대체 가드: 위치 근처에 살아있는 적 1명이라도 있으면 평가 (사실상 모든 케이스).
+            if (rangedAoEAbilities != null && enemies != null)
+            {
+                // ★ v3.117.9 (옵션 B): 단일 nearest target 만이 아니라 top-N 후보 시도.
+                //   이전: nearest enemy 1명만 cone target → 더 좋은 회전 자리 놓침
+                //   현재: 가장 가까운 적 top-3 candidate 모두 시도, 최대 점수 채택
+                //   비용: 위치 × ability × candidate (3) — 약 3 배. 30 위치 × 3 ability × 3 후보 = 270 calls.
+                var aliveEnemies = new List<BaseUnitEntity>();
+                foreach (var e in enemies)
+                {
+                    if (e != null && !e.LifeState.IsDead) aliveEnemies.Add(e);
+                }
+                if (aliveEnemies.Count > 0)
+                {
+                    // top-3 by distance to score.Position
+                    aliveEnemies.Sort((a, b) =>
+                        Vector3.Distance(score.Position, a.Position).CompareTo(
+                            Vector3.Distance(score.Position, b.Position)));
+                    int candidateCount = Math.Min(3, aliveEnemies.Count);
+
+                    int maxAoeCount = 0;
+                    AbilityData bestAoeAbility = null;
+                    int unsafeBlockedAbilities = 0;  // ability 단위 — 모든 candidate 차단 시 +1
+
+                    // The ally-safety check and the pattern count both build the ability's pattern, which is
+                    // the expensive part of this search (hundreds of cells x abilities x candidates). Each is
+                    // skipped only where it cannot change the score:
+                    //  - a directional pattern starts at the caster, so when fewer than 2 enemies are within
+                    //    its radius of this cell it cannot earn the coverage bonus;
+                    //  - safety is checked only for a count that would raise the ability's best, or while the
+                    //    LowHPTargetBonus discount below still needs to know whether any aim is safe.
+                    bool needSafeAim = score.LowHPTargetBonus > 0;
+                    for (int ai = 0; ai < rangedAoEAbilities.Count; ai++)
+                    {
+                        int abilityMaxCount = 0;
+                        bool foundSafeForAbility = false;
+                        bool foundUnsafeForAbility = false;
+                        bool canCover = CanCoverTwoEnemies(rangedAoEPatternInfos[ai], score.Position, aliveEnemies);
+
+                        for (int ci = 0; ci < candidateCount; ci++)
+                        {
+                            var candidate = aliveEnemies[ci];
+                            int aoeCount = canCover
+                                ? CombatAPI.CountEnemiesInPattern(rangedAoEAbilities[ai], candidate.Position, score.Position, enemies)
+                                : 0;
+                            bool raisesBest = aoeCount >= 2 && aoeCount > abilityMaxCount;
+                            bool needSafety = raisesBest || (needSafeAim && !foundSafeForAbility);
+                            if (!needSafety) continue;
+
+                            // ★ v3.116.12: 아군 안전 체크 — 이 candidate 향해 cast 시 아군 피격?
+                            if (allies != null && !CombatHelpers.IsAttackSafeForTargetFromPosition(
+                                    rangedAoEAbilities[ai], score.Position, unit, candidate, allies))
+                            {
+                                foundUnsafeForAbility = true;
+                                continue;  // 이 candidate 스킵, 다음 후보 시도
+                            }
+
+                            foundSafeForAbility = true;
+                            if (aoeCount > abilityMaxCount) abilityMaxCount = aoeCount;
+                        }
+
+                        if (foundUnsafeForAbility && !foundSafeForAbility) unsafeBlockedAbilities++;
+                        if (abilityMaxCount > maxAoeCount)
+                        {
+                            maxAoeCount = abilityMaxCount;
+                            bestAoeAbility = rangedAoEAbilities[ai];
+                        }
+                    }
+
+                    if (maxAoeCount >= 2)
+                        score.AoeHitCountBonus = (maxAoeCount - 1) * 12f;
+                    // ★ v3.116.10 진단: best ability + splash 카운트 score 에 임시 저장
+                    score.BestAoeAbility = bestAoeAbility;
+                    score.BestAoeSplash = maxAoeCount;
+                    score.AoeUnsafeBlockedCount = unsafeBlockedAbilities;
+                }
+            }
+
+            // ★ v3.117.4: AoE-blocked 케이스 LowHPTargetBonus discount.
+            //   사용자 검증 (v3.117.3): Argenta 11명 hittable 자리 LowHP=+197 — 단발 사격 기준으로는 마무리 가능했지만
+            //   실제 의도는 Cone/Ray 사용. 이 자리에서 모든 AoE 능력이 아군 차단됨 → 단발 backup 가치만 남음.
+            //   Why: 단발 사격 LowHP 풀가산은 misleading — AoE 가 unit 의 high-value 공격인데 차단되면
+            //        position 의 진짜 가치는 단발 backup 만. 절반 discount 로 신호 보정.
+            //   Apply: 모든 AoE 능력 차단 (unsafeBlocked == count) AND unit 이 AoE 보유 시.
+            if (rangedAoEAbilities != null && rangedAoEAbilities.Count > 0
+                && score.AoeUnsafeBlockedCount == rangedAoEAbilities.Count
+                && score.LowHPTargetBonus > 0)
+            {
+                score.LowHPTargetBonus *= 0.5f;
+            }
         }
 
         /// <summary>
