@@ -127,8 +127,9 @@ namespace CompanionAI_v3.Planning.Plans
         /// <summary>
         /// ★ v3.42.0: 여유 AP/MP 아군 치유 (이동 포함) — 전 역할 공용
         /// </summary>
-        protected List<PlannedAction> PlanOpportunisticAllyHeal(Situation situation, ref float remainingAP, float remainingMP)
-            => HealPlanner.PlanOpportunisticAllyHeal(situation, ref remainingAP, remainingMP, RoleName);
+        protected List<PlannedAction> PlanOpportunisticAllyHeal(Situation situation, ref float remainingAP, float remainingMP,
+            float thresholdOverride = -1f)
+            => HealPlanner.PlanOpportunisticAllyHeal(situation, ref remainingAP, remainingMP, RoleName, thresholdOverride);
 
         #endregion
     }

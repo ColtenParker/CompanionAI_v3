@@ -63,6 +63,7 @@ namespace CompanionAI_v3.GameInterface
             FindRangedCacheMisses++;
 
             PositionScore _resultBest = null;
+            var _searchTimer = System.Diagnostics.Stopwatch.StartNew();
             try {
             // ★ v3.8.13: AI용 패스파인딩 사용 - 경로 위협 데이터(ProvokedAttacks, EnteredAoE) 포함
             var tiles = predictedMP > 0
@@ -434,28 +435,44 @@ namespace CompanionAI_v3.GameInterface
                         AbilityData bestAoeAbility = null;
                         int unsafeBlockedAbilities = 0;  // ability 단위 — 모든 candidate 차단 시 +1
 
+                        // The ally-safety check and the pattern count both build the ability's pattern, which is
+                        // the expensive part of this search (hundreds of cells x abilities x candidates). Each is
+                        // skipped only where it cannot change the score:
+                        //  - a directional pattern starts at the caster, so when fewer than 2 enemies are within
+                        //    its radius of this cell it cannot earn the coverage bonus;
+                        //  - safety is checked only for a count that would raise the ability's best, or while the
+                        //    LowHPTargetBonus discount below still needs to know whether any aim is safe.
+                        bool needSafeAim = score.LowHPTargetBonus > 0;
                         for (int ai = 0; ai < rangedAoEAbilities.Count; ai++)
                         {
                             int abilityMaxCount = 0;
                             bool foundSafeForAbility = false;
+                            bool foundUnsafeForAbility = false;
+                            bool canCover = CanCoverTwoEnemies(rangedAoEPatternInfos[ai], score.Position, aliveEnemies);
 
                             for (int ci = 0; ci < candidateCount; ci++)
                             {
                                 var candidate = aliveEnemies[ci];
+                                int aoeCount = canCover
+                                    ? CombatAPI.CountEnemiesInPattern(rangedAoEAbilities[ai], candidate.Position, score.Position, enemies)
+                                    : 0;
+                                bool raisesBest = aoeCount >= 2 && aoeCount > abilityMaxCount;
+                                bool needSafety = raisesBest || (needSafeAim && !foundSafeForAbility);
+                                if (!needSafety) continue;
 
                                 // ★ v3.116.12: 아군 안전 체크 — 이 candidate 향해 cast 시 아군 피격?
                                 if (allies != null && !CombatHelpers.IsAttackSafeForTargetFromPosition(
                                         rangedAoEAbilities[ai], score.Position, unit, candidate, allies))
+                                {
+                                    foundUnsafeForAbility = true;
                                     continue;  // 이 candidate 스킵, 다음 후보 시도
+                                }
 
                                 foundSafeForAbility = true;
-                                // CountEnemiesInPattern 는 ability.GetPattern() 직접 호출 — Cone/Sphere/Burst 모두 작동
-                                int aoeCount = CombatAPI.CountEnemiesInPattern(
-                                    rangedAoEAbilities[ai], candidate.Position, score.Position, enemies);
                                 if (aoeCount > abilityMaxCount) abilityMaxCount = aoeCount;
                             }
 
-                            if (!foundSafeForAbility) unsafeBlockedAbilities++;
+                            if (foundUnsafeForAbility && !foundSafeForAbility) unsafeBlockedAbilities++;
                             if (abilityMaxCount > maxAoeCount)
                             {
                                 maxAoeCount = abilityMaxCount;
@@ -619,7 +636,30 @@ namespace CompanionAI_v3.GameInterface
             {
                 // v3.117.54: 결과 deep clone snapshot → caller mutation 격리. null 도 캐싱 (no-result 도 valid 결과).
                 FindRangedCache[_cacheKey] = new BestPositionCacheEntry { Result = _resultBest?.Clone() };
+                if (_searchTimer.ElapsedMilliseconds >= 250)
+                    Log.Engine.Warn($"[Perf] FindRangedAttackPositionSync: {unit?.CharacterName} took {_searchTimer.ElapsedMilliseconds}ms (predictedMP={predictedMP:F1})");
             }
+        }
+
+        /// <summary>
+        /// Upper bound for the ranged AoE coverage bonus: a directional pattern (cone, ray, sector) starts at the
+        /// caster, so it can only reach enemies within its radius of the cell. Returns true when two or more enemies
+        /// could be inside, or when the pattern's reach is not known from its radius (burst, scatter, ram, circle).
+        /// </summary>
+        private static bool CanCoverTwoEnemies(CombatAPI.PatternInfo pattern, Vector3 casterPosition, List<BaseUnitEntity> aliveEnemies)
+        {
+            if (pattern == null || !pattern.CanBeDirectional || pattern.IsRamAbility || pattern.Radius <= 0f)
+                return true;
+
+            // Margin covers the caster's and a large enemy's footprint (up to 4x4 cells) around their centers.
+            float reach = pattern.Radius + 3f;
+            int inReach = 0;
+            for (int i = 0; i < aliveEnemies.Count; i++)
+            {
+                if (CombatAPI.MetersToTiles(Vector3.Distance(casterPosition, aliveEnemies[i].Position)) > reach) continue;
+                if (++inReach >= 2) return true;
+            }
+            return false;
         }
 
         /// <summary>

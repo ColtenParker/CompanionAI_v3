@@ -303,7 +303,8 @@ namespace CompanionAI_v3.Planning.Planners
         /// 전 역할에서 사용 가능 (DPS/Tank/Support/Overseer)
         /// ⚠️ 반환된 리스트는 static — 즉시 AddRange로 복사할 것
         /// </summary>
-        public static List<PlannedAction> PlanOpportunisticAllyHeal(Situation situation, ref float remainingAP, float remainingMP, string roleName)
+        public static List<PlannedAction> PlanOpportunisticAllyHeal(Situation situation, ref float remainingAP, float remainingMP, string roleName,
+            float thresholdOverride = -1f)
         {
             if (situation.AvailableHeals.Count == 0) return null;
 
@@ -314,14 +315,21 @@ namespace CompanionAI_v3.Planning.Planners
                 float cost = CombatAPI.GetAbilityAPCost(situation.AvailableHeals[i]);
                 if (cost < minHealCost) minHealCost = cost;
             }
-            if (remainingAP < minHealCost) return null;
-
             // 사용자 설정 기반 임계값
-            float healThreshold = RoleTuning.HealThreshold(situation, SC.HealPriorityMid);
+            float healThreshold = thresholdOverride > 0f
+                ? thresholdOverride
+                : RoleTuning.HealThreshold(situation, SC.HealPriorityMid);
 
             // 부상 아군 탐색
             var woundedAlly = FindWoundedAlly(situation, healThreshold);
             if (woundedAlly == null) return null;
+
+            if (remainingAP < minHealCost)
+            {
+                Log.Planning.Info($"[{roleName}] Not healing {woundedAlly.CharacterName} ({CombatCache.GetHPPercent(woundedAlly):F0}%): " +
+                    $"{remainingAP:F1} AP left, cheapest heal costs {minHealCost:F1}");
+                return null;
+            }
 
             // 1차: 직접 치유 시도 (사거리 내)
             var directHeal = PlanAllyHeal(situation, woundedAlly, ref remainingAP, roleName);
@@ -336,10 +344,26 @@ namespace CompanionAI_v3.Planning.Planners
             // 2차: 이동 후 치유 시도 (사거리 밖) — PlanMoveToHeal도 _tempHealActions 사용
             if (remainingMP > 0)
             {
-                return PlanMoveToHeal(situation, woundedAlly, ref remainingAP, remainingMP, roleName);
+                var moveHeal = PlanMoveToHeal(situation, woundedAlly, ref remainingAP, remainingMP, roleName);
+                if (moveHeal != null) return moveHeal;
             }
 
+            Log.Planning.Info($"[{roleName}] Not healing {woundedAlly.CharacterName} ({CombatCache.GetHPPercent(woundedAlly):F0}%): " +
+                $"no heal can reach them (MP={remainingMP:F1}, heals: {DescribeHealsForLog(situation, woundedAlly)})");
             return null;
+        }
+
+        private static string DescribeHealsForLog(Situation situation, BaseUnitEntity ally)
+        {
+            var parts = new List<string>();
+            var target = new TargetWrapper(ally);
+            for (int i = 0; i < situation.AvailableHeals.Count; i++)
+            {
+                var heal = situation.AvailableHeals[i];
+                CombatAPI.CanUseAbilityOn(heal, target, out string reason);
+                parts.Add($"{heal.Name}={(string.IsNullOrEmpty(reason) ? "usable" : reason)}");
+            }
+            return string.Join(", ", parts);
         }
 
         /// <summary>

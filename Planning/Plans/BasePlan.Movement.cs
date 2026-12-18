@@ -442,6 +442,21 @@ namespace CompanionAI_v3.Planning.Plans
                     $"{RoleName} emergency heal", situation);
             }
 
+            // Phase 1.2: an ally in critical danger is healed before this unit attacks. Other roles otherwise
+            // heal only with AP left over after attacking (Phase 6.5), which is usually none. Support plans its
+            // own heals first, at a higher threshold.
+            if (!RoleTuning.IsSupport(situation))
+            {
+                var criticalHeal = PlanOpportunisticAllyHeal(situation, ref remainingAP, situation.CurrentMP, SC.EmergencyHealHP);
+                if (criticalHeal != null && criticalHeal.Count > 0)
+                {
+                    actions.AddRange(criticalHeal);
+                    Log.Planning.Info($"[{RoleName}] Phase 1.2: Healing an ally below {SC.EmergencyHealHP:F0}% before attacking");
+                    return CreatePlanWithSnapshot(actions, TurnPriority.Emergency,
+                        $"{RoleName} critical ally heal", situation);
+                }
+            }
+
             // Phase 1.5: Reload (early return 없음 — 이후 Phase 계속 진행)
             var reloadAction = PlanReload(situation, ref remainingAP);
             if (reloadAction != null)
