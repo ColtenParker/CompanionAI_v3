@@ -36,8 +36,10 @@ namespace CompanionAI_v3.Planning.Planners
             {
                 var enemy = situation.Enemies[i];
                 if (enemy == null || !enemy.IsConscious || enemy.LifeState.IsDead) continue;
+                if (CellsBetween(caster, landing, enemy) > 1) continue;
+                // Immunity check evaluates game properties (and can log game-side errors): only for adjacent enemies
                 if (CombatAPI.IsTargetImmuneToDamage(enemy, caster)) continue;
-                if (CellsBetween(caster, landing, enemy) <= 1) count++;
+                count++;
             }
             return count;
         }
