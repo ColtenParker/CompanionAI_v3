@@ -884,14 +884,48 @@ namespace CompanionAI_v3.Planning.Planners
             string roleName,
             UnityEngine.Vector3? effectiveCasterPosition = null)
         {
+            // Every usable AoE is planned at its best spot, then the one with the highest expected damage per AP
+            // (summed over everything it hits, see AoEDamageEstimator) is kept.
+            UnityEngine.Vector3 casterPos = effectiveCasterPosition ?? situation.Unit.Position;
+            PlannedAction best = null;
+            float bestPerAP = float.MinValue;
+            foreach (var ability in situation.AvailableAttacks)
+            {
+                if (!CombatAPI.IsPointTargetAbility(ability) || AbilityDatabase.IsReload(ability) || AbilityDatabase.IsTurnEnding(ability))
+                    continue;
+
+                float ap = remainingAP;
+                var action = PlanAoEAttackWith(ability, situation, ref ap, roleName, effectiveCasterPosition);
+                if (action == null) continue;
+
+                var est = AoEDamageEstimator.Estimate(ability, action.Target, casterPos);
+                float damage = est.Valid ? est.EnemyDamage - est.AllyDamage : Settings.SC.FallbackEstimateDamage;
+                float perAP = damage / UnityEngine.Mathf.Max(1f, action.APCost);
+                Log.Planning.Info($"[{roleName}] AoE option {ability.Name}: expected {damage:F0} dmg on {est.EnemiesHit} enemies " +
+                    $"({perAP:F1}/AP){(est.AlliesHit > 0 ? $", {est.AllyDamage:F0} to {est.AlliesHit} allies" : "")}");
+                if (perAP > bestPerAP)
+                {
+                    bestPerAP = perAP;
+                    best = action;
+                }
+            }
+
+            if (best != null) remainingAP -= best.APCost;
+            return best;
+        }
+
+        /// <summary>Plans one AoE ability at its best safe spot (null if it cannot be used well).</summary>
+        private static PlannedAction PlanAoEAttackWith(
+            AbilityData onlyAbility,
+            Situation situation,
+            ref float remainingAP,
+            string roleName,
+            UnityEngine.Vector3? effectiveCasterPosition)
+        {
             UnityEngine.Vector3 casterPos = effectiveCasterPosition ?? situation.Unit.Position;
             bool fromDestination = effectiveCasterPosition.HasValue;
 
-            var aoEAbilities = situation.AvailableAttacks
-                .Where(a => CombatAPI.IsPointTargetAbility(a))
-                .Where(a => !AbilityDatabase.IsReload(a))
-                .Where(a => !AbilityDatabase.IsTurnEnding(a))
-                .ToList();
+            var aoEAbilities = new List<AbilityData> { onlyAbility };
 
             if (aoEAbilities.Count == 0) return null;
 
@@ -1245,6 +1279,10 @@ namespace CompanionAI_v3.Planning.Planners
             PlannedAction bestAoEAction = null;
             float bestScore = float.MinValue;
             int bestEnemiesHit = 0;
+            // Abilities are compared by expected damage per AP from their best spot (each ability's spot is found by
+            // the cheaper hit-count search, then estimated once).
+            float bestDamagePerAP = float.MinValue;
+            float bestDamage = 0f;
 
             foreach (var aoeAbility in situation.AvailableAoEAttacks)
             {
@@ -1287,6 +1325,14 @@ namespace CompanionAI_v3.Planning.Planners
                     situation.Enemies, _repositionBuffer, MAX_AOE_REPOSITION_CANDIDATES);
 
                 if (candidateCount == 0) continue;
+
+                var prevMove = bestMoveAction;
+                var prevAoE = bestAoEAction;
+                float prevScore = bestScore;
+                int prevHits = bestEnemiesHit;
+                bestScore = float.MinValue;
+                bestMoveAction = null;
+                bestAoEAction = null;
 
                 // 각 후보 타일에서 AoE 평가
                 for (int i = 0; i < candidateCount; i++)
@@ -1427,12 +1473,33 @@ namespace CompanionAI_v3.Planning.Planners
                         }
                     }
                 }
+
+                // This ability's best spot vs the best ability so far, by expected damage per AP
+                float damage = 0f;
+                if (bestMoveAction != null && bestAoEAction != null)
+                {
+                    var est = AoEDamageEstimator.Estimate(aoeAbility, bestAoEAction.Target, bestMoveAction.Target.Point);
+                    damage = est.Valid ? est.EnemyDamage - est.AllyDamage : bestEnemiesHit * Settings.SC.FallbackEstimateDamage;
+                }
+                float damagePerAP = damage / UnityEngine.Mathf.Max(1f, abilityCost);
+                if (bestAoEAction != null && damage > 0f && damagePerAP > bestDamagePerAP)
+                {
+                    bestDamagePerAP = damagePerAP;
+                    bestDamage = damage;
+                }
+                else
+                {
+                    bestMoveAction = prevMove;
+                    bestAoEAction = prevAoE;
+                    bestScore = prevScore;
+                    bestEnemiesHit = prevHits;
+                }
             }
 
-            // 단일타겟 대비 가치 비교: AoE 적중이 현재 Hittable × 1.2보다 가치 있어야 함
-            int currentHittable = situation.HittableEnemies?.Count ?? 0;
-            float singleTargetValue = currentHittable * 30f * 1.2f;
-            float aoEValue = bestEnemiesHit * 40f;
+            // Worth moving only if the AoE's expected damage per AP beats the best attack available from here
+            // by 20% (the move spends MP and gives up the current position).
+            float singleTargetValue = BestSingleTargetDamagePerAP(situation) * 1.2f;
+            float aoEValue = bestDamagePerAP;
 
             if (bestMoveAction != null && bestAoEAction != null && aoEValue > singleTargetValue)
             {
@@ -1440,8 +1507,8 @@ namespace CompanionAI_v3.Planning.Planners
                 // 이동은 MP 소모 (AP 비용 없음)
 
                 Log.Planning.Info($"[{roleName}] AoE reposition: {bestAoEAction.Ability?.Name} " +
-                    $"({bestEnemiesHit} enemies hit, score={bestScore:F0}, " +
-                    $"vs singleTarget={singleTargetValue:F0})");
+                    $"({bestEnemiesHit} enemies hit, expected {bestDamage:F0} dmg = {aoEValue:F1}/AP " +
+                    $"vs best attack from here {singleTargetValue:F1}/AP incl. 20% margin)");
 
                 return (bestMoveAction, bestAoEAction);
             }
@@ -1453,6 +1520,37 @@ namespace CompanionAI_v3.Planning.Planners
             }
 
             return (null, null);
+        }
+
+        /// <summary>
+        /// Expected damage per AP of the primary attack against the best currently hittable enemy (0 if none).
+        /// Same estimator as the AoE side, so hit chance, every bullet of a burst and overkill are counted alike.
+        /// </summary>
+        private static float BestSingleTargetDamagePerAP(Situation situation)
+        {
+            var attack = situation.PrimaryAttack;
+            var targets = situation.HittableEnemies;
+            if (attack == null || targets == null || targets.Count == 0) return 0f;
+
+            float cost = UnityEngine.Mathf.Max(1f, CombatAPI.GetEffectiveAPCost(attack));
+            float best = 0f;
+            foreach (var enemy in targets)
+            {
+                if (enemy == null || !enemy.IsConscious) continue;
+                var est = AoEDamageEstimator.Estimate(attack, enemy, situation.Unit.Position);
+                float damage;
+                if (est.Valid)
+                {
+                    damage = est.EnemyDamage - est.AllyDamage;
+                }
+                else
+                {
+                    var (min, max, _) = CombatAPI.GetDamagePrediction(attack, enemy);
+                    damage = UnityEngine.Mathf.Min((min + max) * 0.5f, CombatAPI.GetActualHP(enemy));
+                }
+                if (damage > best) best = damage;
+            }
+            return best / cost;
         }
 
         /// <summary>

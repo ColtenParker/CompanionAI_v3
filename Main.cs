@@ -115,6 +115,7 @@ namespace CompanionAI_v3
                     TurnEventHandler.Instance.Subscribe();
                     // ★ v3.117.12: 친선 사격 진단 (게임 native IWarhammerAttackHandler)
                     Diagnostics.FriendlyFireDetector.Instance.Subscribe();
+                    Diagnostics.DamageAccuracyTracker.Instance.Subscribe();
                 }
                 catch (Exception ex)
                 {
@@ -130,6 +131,7 @@ namespace CompanionAI_v3
                     TurnEventHandler.Instance.Unsubscribe();
                     // ★ v3.117.12: 친선 사격 진단 구독 해제
                     Diagnostics.FriendlyFireDetector.Instance.Unsubscribe();
+                    Diagnostics.DamageAccuracyTracker.Instance.Unsubscribe();
 
                     // ★ v3.46.0: DirectiveOverlay 정리
                     DirectiveOverlayUI.Destroy();

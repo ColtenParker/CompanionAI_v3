@@ -519,8 +519,19 @@ namespace CompanionAI_v3.Planning
             float cost = CombatAPI.GetAbilityAPCost(primaryAttack);
             if (cost <= 0) cost = 1f;
 
-            var (pMin, pMax, _) = CombatAPI.GetDamagePrediction(primaryAttack, target);
-            float avg = (pMin + pMax) / 2f;
+            // Expected damage from the game's per-target preview: hit chance, every bullet of a burst,
+            // overkill capped at the target's HP. Falls back to the raw per-hit prediction.
+            var est = AoEDamageEstimator.Estimate(primaryAttack, target, situation.Unit.Position);
+            float avg;
+            if (est.Valid && est.EnemiesHit > 0)
+            {
+                avg = est.EnemyDamage - est.AllyDamage;
+            }
+            else
+            {
+                var (pMin, pMax, _) = CombatAPI.GetDamagePrediction(primaryAttack, target);
+                avg = (pMin + pMax) / 2f;
+            }
 
             return new AttackProfile
             {
@@ -555,13 +566,30 @@ namespace CompanionAI_v3.Planning
                 if (cost <= 0) cost = 1f;
                 if (cost > ap) continue;
 
-                var (aMin, aMax, _) = CombatAPI.GetDamagePrediction(aoe, target);
-                float avg = (aMin + aMax) / 2f;
-                if (avg <= 0) continue;
+                // Sum of each hit creature's own expected damage (armour, falloff, hit chance, overkill cap),
+                // minus damage to allies. Falls back to primary-target damage × count when the preview is empty.
+                var est = CombatAPI.IsPointTargetAbility(aoe)
+                    ? AoEDamageEstimator.Estimate(aoe, target.Position, unit.Position)
+                    : AoEDamageEstimator.Estimate(aoe, target, unit.Position);
 
-                CombatAPI.CountUnitsInPattern(aoe, target.Position, unit.Position,
-                    unit, situation.Enemies, situation.Allies,
-                    out int enemyHits, out int allyHits);
+                int enemyHits, allyHits;
+                float totalPerUse, avg;
+                if (est.Valid)
+                {
+                    enemyHits = est.EnemiesHit;
+                    allyHits = est.AlliesHit;
+                    totalPerUse = est.EnemyDamage - est.AllyDamage;
+                    avg = enemyHits > 0 ? est.EnemyDamage / enemyHits : 0f;
+                }
+                else
+                {
+                    var (aMin, aMax, _) = CombatAPI.GetDamagePrediction(aoe, target);
+                    avg = (aMin + aMax) / 2f;
+                    CombatAPI.CountUnitsInPattern(aoe, target.Position, unit.Position,
+                        unit, situation.Enemies, situation.Allies, out enemyHits, out allyHits);
+                    totalPerUse = avg * enemyHits;
+                }
+                if (avg <= 0 || totalPerUse <= 0) continue;
 
                 if (enemyHits < 2) continue;
                 if (allyHits > maxAlliesHit)
@@ -571,7 +599,6 @@ namespace CompanionAI_v3.Planning
                     continue;
                 }
 
-                float totalPerUse = avg * enemyHits;
                 float dpa = totalPerUse / cost;
 
                 if (dpa > bestDPA)

@@ -114,6 +114,8 @@ namespace CompanionAI_v3.GameInterface
                     $"CanAct={unit.State?.CanActInTurnBased}, Commands.Empty={unit.Commands?.Empty}");
             }
 
+            Diagnostics.DamageAccuracyTracker.Instance.Flush(unit);
+
             // TurnOrchestrator에 턴 종료 알림
             TurnOrchestrator.Instance.OnTurnEnd(unit);
 

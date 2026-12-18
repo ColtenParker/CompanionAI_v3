@@ -1188,6 +1188,8 @@ namespace CompanionAI_v3.Core
 
             // 능력 사용 추적
             TrackAbilityUsage(unit, nextAction, success);
+            if (success && nextAction.Type == ActionType.Attack && nextAction.Ability != null)
+                Diagnostics.DamageAccuracyTracker.Instance.BeginCast(unit, nextAction.Ability, nextAction.Target);
 
             // ★ v3.8.86: 그룹 실패 처리 (기존 HandleExecutionFailure 호출 전)
             if (result.Type == ResultType.Failure && nextAction.GroupTag != null)
