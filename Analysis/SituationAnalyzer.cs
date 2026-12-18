@@ -318,7 +318,7 @@ namespace CompanionAI_v3.Analysis
                 {
                     if (enemy == null || enemy.LifeState.IsDead) continue;
                     var ow = enemy.GetOptional<PartOverwatch>();
-                    if (ow != null && !ow.IsStopped && ow.Contains(unit))
+                    if (ow != null && ow.Zone != null && !ow.Zone.IsEnded && ow.Contains(unit))
                     {
                         overwatchCount++;
                     }
