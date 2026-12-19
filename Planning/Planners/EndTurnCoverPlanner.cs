@@ -18,7 +18,7 @@ namespace CompanionAI_v3.Planning.Planners
     ///  - cover from the enemies (does not stop melee, so melee enemies that can reach the spot weigh more),
     ///  - few enemies able to attack it next turn,
     ///  - enemies it can still shoot next turn without moving (in weapon range with line of sight),
-    ///  - within weapon range + next turn's movement of the enemies (a hard limit).
+    ///  - within weapon range of the nearest enemy, or no farther than it already is (a hard limit).
     /// Distance moved only breaks ties between otherwise equal spots.
     /// </summary>
     public static class EndTurnCoverPlanner
@@ -80,10 +80,10 @@ namespace CompanionAI_v3.Planning.Planners
             float currentNearest = NearestEnemyTiles(enemies, unit.Position);
             float currentScore = Score(unit, currentNode, enemies, currentThreats, currentMelee, weaponRange, 0f, out int currentShootable);
 
-            // Stay where the character can shoot again next turn (weapon range + next turn's movement),
-            // unless it is already farther out, and do not step closer than the safe distance.
-            float nextTurnTiles = CombatAPI.GetNextTurnMP(unit) / CombatAPI.GridCellSize;
-            float maxNearest = Mathf.Max(currentNearest, weaponRange + nextTurnTiles);
+            // Stay where the character can attack next turn without moving (weapon range), unless it is already
+            // farther out, and do not step closer than the safe distance. Allowing weapon range + next turn's
+            // movement let fast characters (Cassia, 20 MP) run ~25 tiles out of the fight for cover.
+            float maxNearest = Mathf.Max(currentNearest, weaponRange);
             float minNearest = Mathf.Min(currentNearest, situation.MinSafeDistance);
 
             Vector3? familiarPos = null;

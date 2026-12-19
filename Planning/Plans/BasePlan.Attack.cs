@@ -75,7 +75,8 @@ namespace CompanionAI_v3.Planning.Plans
             if (_tempAbilities.Count == 0)
             {
                 CollectionHelper.FillWhere(CombatAPI.GetAvailableAbilities(situation.Unit), _tempAbilities,
-                    a => CombatAPI.IsSelfTargetedAoEAttack(a));
+                    a => CombatAPI.IsSelfTargetedAoEAttack(a)
+                        && !CombatAPI.IsSelfDamageBlockedAtHP(a, situation.HPPercent));
             }
 
             if (_tempAbilities.Count == 0) return null;
@@ -111,7 +112,8 @@ namespace CompanionAI_v3.Planning.Plans
             if (_tempAbilities.Count == 0)
             {
                 CollectionHelper.FillWhere(CombatAPI.GetAvailableAbilities(situation.Unit), _tempAbilities,
-                    a => CombatAPI.IsMeleeAoEAbility(a));
+                    a => CombatAPI.IsMeleeAoEAbility(a)
+                        && !CombatAPI.IsSelfDamageBlockedAtHP(a, situation.HPPercent));
             }
 
             if (_tempAbilities.Count == 0) return null;

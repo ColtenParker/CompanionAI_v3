@@ -443,9 +443,10 @@ namespace CompanionAI_v3.Core
             foreach (var kvp in _unitSituations)
             {
                 var situation = kvp.Value;
-                if (situation?.Unit == null) continue;
+                // Snapshots date from each unit's own last turn: read HP live, leave the fallen out
+                if (situation?.Unit == null || !situation.Unit.IsConscious) continue;
 
-                float hp = situation.HPPercent;
+                float hp = CombatAPI.GetHPPercent(situation.Unit);
                 totalHP += hp;
                 allyCount++;
 
@@ -624,11 +625,12 @@ namespace CompanionAI_v3.Core
             foreach (var kvp in _unitSituations)
             {
                 var situation = kvp.Value;
-                if (situation?.Unit == null) continue;
+                if (situation?.Unit == null || !situation.Unit.IsConscious) continue;
 
-                if (situation.HPPercent < lowestHP)
+                float hp = CombatAPI.GetHPPercent(situation.Unit);
+                if (hp < lowestHP)
                 {
-                    lowestHP = situation.HPPercent;
+                    lowestHP = hp;
                     mostWounded = situation.Unit;
                 }
             }

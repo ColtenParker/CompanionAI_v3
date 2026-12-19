@@ -1512,6 +1512,13 @@ namespace CompanionAI_v3.Data
         }
 
         /// <summary>
+        /// Orders the master gives the Cyber-Mastiff (Apprehend, Protect, Fast, Roam). They are planned by the familiar
+        /// phases from situation.FamiliarAbilities, never as the master's own attacks.
+        /// </summary>
+        public static bool IsMastiffCommand(AbilityData ability)
+            => IsApprehendAbility(ability) || IsProtectAbility(ability) || IsFastAbility(ability) || IsRoamAbility(ability);
+
+        /// <summary>
         /// 사역마 관련 능력인지 확인 (GUID 기반)
         /// </summary>
         public static bool IsFamiliarAbility(AbilityData ability)

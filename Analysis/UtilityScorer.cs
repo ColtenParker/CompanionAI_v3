@@ -1431,17 +1431,6 @@ namespace CompanionAI_v3.Analysis
         #region Helper Methods
 
         /// <summary>
-        /// 특정 위치 근처의 적 수
-        /// </summary>
-        private static int CountEnemiesNear(BaseUnitEntity center, Situation situation, float radius)
-        {
-            if (center == null || situation.Enemies == null) return 0;
-            return situation.Enemies.Count(e =>
-                e != null && !e.LifeState.IsDead &&
-                CombatAPI.GetDistance(center, e) <= radius);
-        }
-
-        /// <summary>
         /// 특정 위치 근처의 아군 수
         /// </summary>
         private static int CountAlliesNear(BaseUnitEntity center, Situation situation, float radius)
@@ -1449,7 +1438,7 @@ namespace CompanionAI_v3.Analysis
             if (center == null || situation.Allies == null) return 0;
             return situation.Allies.Count(a =>
                 a != null && !a.LifeState.IsDead &&
-                CombatAPI.GetDistance(center, a) <= radius);
+                CombatCache.GetDistanceInTiles(center, a) <= radius);
         }
 
         /// <summary>

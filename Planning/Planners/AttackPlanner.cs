@@ -1476,9 +1476,10 @@ namespace CompanionAI_v3.Planning.Planners
 
                 // This ability's best spot vs the best ability so far, by expected damage per AP
                 float damage = 0f;
-                if (bestMoveAction != null && bestAoEAction != null)
+                if (bestMoveAction?.MoveDestination != null && bestAoEAction?.Target != null)
                 {
-                    var est = AoEDamageEstimator.Estimate(aoeAbility, bestAoEAction.Target, bestMoveAction.Target.Point);
+                    // Move actions keep their destination in MoveDestination; Target is null for them
+                    var est = AoEDamageEstimator.Estimate(aoeAbility, bestAoEAction.Target, bestMoveAction.MoveDestination.Value);
                     damage = est.Valid ? est.EnemyDamage - est.AllyDamage : bestEnemiesHit * Settings.SC.FallbackEstimateDamage;
                 }
                 float damagePerAP = damage / UnityEngine.Mathf.Max(1f, abilityCost);
@@ -1882,7 +1883,8 @@ namespace CompanionAI_v3.Planning.Planners
                 {
                     for (int i = 0; i < allAbilities.Count; i++)
                     {
-                        if (CombatAPI.IsMeleeAoEAbility(allAbilities[i]))
+                        if (CombatAPI.IsMeleeAoEAbility(allAbilities[i])
+                            && !CombatAPI.IsSelfDamageBlockedAtHP(allAbilities[i], situation.HPPercent))
                             meleeAoEAbilities.Add(allAbilities[i]);
                     }
                 }

@@ -121,7 +121,18 @@ namespace CompanionAI_v3.Planning
             if (!situation.HasLivingEnemies) return false;
             if (situation.AvailableAttacks == null || situation.AvailableAttacks.Count == 0) return false;
             if (situation.IsHPCritical) return false;
-            return true;
+            return CanAffordAttack(situation, situation.CurrentAP);
+        }
+
+        /// <summary>Any available attack (free ones included) payable with <paramref name="ap"/>.</summary>
+        public static bool CanAffordAttack(Situation situation, float ap)
+        {
+            var attacks = situation.AvailableAttacks;
+            for (int i = 0; i < (attacks?.Count ?? 0); i++)
+            {
+                if (attacks[i] != null && CombatAPI.GetEffectiveAPCost(attacks[i]) <= ap) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -399,6 +410,15 @@ namespace CompanionAI_v3.Planning
                 option.IsViable = false;
                 option.Score = -1000f;
                 option.Reason = "No hittable position found";
+                return option;
+            }
+
+            // "Moving" to the tile the unit is on gains nothing over attacking from it
+            if (CombatAPI.MetersToTiles(UnityEngine.Vector3.Distance(bestPosition.Position, unit.Position)) < 0.5f)
+            {
+                option.IsViable = false;
+                option.Score = -1000f;
+                option.Reason = "Already on the best tile";
                 return option;
             }
 

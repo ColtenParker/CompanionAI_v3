@@ -83,6 +83,11 @@ namespace CompanionAI_v3.Analysis
 
             var detectedRole = scores.GetBestRole();
 
+            // Cassia's damage combo (NavigatorComboPlanner) runs in the Support plan, and her DPS and Support scores are
+            // only points apart: a small build difference must not switch the combo off.
+            if (Planning.Planners.NavigatorComboPlanner.HasDamagePower(abilities))
+                detectedRole = AIRole.Support;
+
             Log.Analysis.Info($"[RoleDetector] {unit.CharacterName}: {scores} → {detectedRole}");
 
             return detectedRole;

@@ -162,6 +162,15 @@ namespace CompanionAI_v3.Core
         /// <summary>The next plan is the end-of-turn cover check (EndTurnCoverPlanner), not a regular plan.</summary>
         public bool EndTurnCoverPending { get; set; }
 
+        /// <summary>ActionCount when the situation was last analyzed; when it lags, cached combat data is stale.</summary>
+        public int AnalyzedActionCount { get; set; }
+
+        /// <summary>Casts the game rejected or interrupted this turn after we issued them.</summary>
+        public int CastFailCount { get; set; }
+
+        /// <summary>MP when the last plan was made (stuck detection: spending MP is progress).</summary>
+        public float MPAtLastPlanStart { get; set; } = -1f;
+
         /// <summary>★ v3.9.14: 마지막 계획 생성 시점의 게임 AP (정체 감지용)</summary>
         public float APAtLastPlanStart { get; set; } = -1f;
 

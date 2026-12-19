@@ -491,6 +491,8 @@ namespace CompanionAI_v3.GameInterface
             // ★ v3.8.70 G1/G2: MultiTarget 필터 (기존: AttackPlanner lines 143-144만)
             if (BlueprintCache.IsMultiTarget(ability)) return true;
             if (FamiliarAbilities.IsMultiTargetFamiliarAbility(ability)) return true;
+            // Mastiff orders are planned by the familiar phases; as "attacks" they spend the master's AP on re-orders
+            if (FamiliarAbilities.IsMastiffCommand(ability)) return true;
             // ★ v3.8.70 G3: 위협 범위 내 사용 불가 (기존: AttackPlanner lines 167-170만)
             if (isInThreatArea && CombatAPI.CannotUseInThreateningArea(ability)) return true;
             return false;

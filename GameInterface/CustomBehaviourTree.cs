@@ -296,7 +296,10 @@ namespace CompanionAI_v3.GameInterface
                                     new Condition(
                                         b => b.DecisionContext?.Ability != null,
                                         "Ability != null",
-                                        new TaskNodeCastAbility()
+                                        new Selector(
+                                            new TaskNodeCastAbility(),
+                                            new CastFailedNode()  // replan instead of ending the turn
+                                        )
                                     ),
                                     // Path 2: 이동 실행
                                     // ★ v3.5.33: CombatAPI.CanMove() 체크 추가 - 이동 불가 시 이동 브랜치 스킵
@@ -451,6 +454,21 @@ namespace CompanionAI_v3.GameInterface
         }
 
         #endregion
+    }
+
+    /// <summary>
+    /// Runs after a cast the game rejected or interrupted. Success keeps the turn going with a new plan;
+    /// Failure (failure cap reached) ends the turn as the game's own tree would.
+    /// </summary>
+    public class CastFailedNode : TaskNode
+    {
+        public CastFailedNode() : base("CastFailedNode")
+        {
+        }
+
+        protected override Status TickInternal(Blackboard blackboard)
+            => TurnOrchestrator.Instance.NotifyCastFailed(blackboard.DecisionContext?.Unit as BaseUnitEntity)
+                ? Status.Success : Status.Failure;
     }
 
     /// <summary>

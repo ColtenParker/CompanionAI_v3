@@ -624,7 +624,10 @@ namespace CompanionAI_v3.Planning.Plans
             int allyBuffCount = 0;
             // ★ v3.18.0/v3.18.22: 마스터 공격 + TurnEnding AP 보장
             // ★ v3.19.4: budget.MasterMinAttackReserved + TurnEndingReserved로 통합
-            while (remainingAP > budget.MasterMinAttackReserved + budget.TurnEndingReserved + 1f)
+            // Held out of the AP itself, so a single expensive buff cannot eat into it either
+            float buffReserve = budget.MasterMinAttackReserved + budget.TurnEndingReserved;
+            remainingAP -= buffReserve;
+            while (remainingAP > 1f)
             {
                 var allyBuffAction = PlanAllyBuff(situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
                 if (allyBuffAction == null) break;
@@ -645,6 +648,7 @@ namespace CompanionAI_v3.Planning.Plans
                 allyBuffCount++;
                 Log.Planning.Info($"[Overseer] Phase 4.5: Ally Buff #{allyBuffCount} - {allyBuffAction.Ability?.Name} -> {buffTarget?.CharacterName}");
             }
+            remainingAP += buffReserve;
 
             // ══════════════════════════════════════════════════════════════
             // Phase 4.6: Raven Aggressive Relocate (디버프 모드에서만)
@@ -1041,7 +1045,7 @@ namespace CompanionAI_v3.Planning.Plans
                     if (needsApproach && remainingAP > 0 && situation.NearestEnemy != null
                         && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
                     {
-                        UnityEngine.Vector3? moveDestination = moveAction.Target?.Point;
+                        UnityEngine.Vector3? moveDestination = moveAction.MoveDestination ?? moveAction.Target?.Point;
                         var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);
                         if (postMoveAttack != null)
                         {
@@ -1129,7 +1133,7 @@ namespace CompanionAI_v3.Planning.Plans
             // Apprehend 비활성 + 근접 적 위협하는 약한 아군 존재 시에만
             // Phase 3.7에서 이관 → 모든 행동 후 마지막 남은 AP로 발동
             // ══════════════════════════════════════════════════════════════
-            if (situation.FamiliarType == PetType.Mastiff && remainingAP >= 1f)
+            if (situation.FamiliarType == PetType.Mastiff && remainingAP >= 1f && !HasPlannedApprehend(actions))
             {
                 var protect = PlanFamiliarProtect(situation, ref remainingAP);
                 if (protect != null)
@@ -1648,7 +1652,7 @@ namespace CompanionAI_v3.Planning.Plans
             }
 
             // 적 클러스터 근처에서 최적 위치 찾기 (Relocate 사거리 내)
-            float maxRange = CombatAPI.GetAbilityRange(relocate);
+            float maxRange = CombatAPI.TilesToMeters(CombatAPI.GetAbilityRangeInTiles(relocate));
             Vector3 ravenPos = raven.Position;
 
             // ★ v3.8.53: 최적 위치를 직접 검색 (FamiliarPositioner.FindOptimalPosition 대신)

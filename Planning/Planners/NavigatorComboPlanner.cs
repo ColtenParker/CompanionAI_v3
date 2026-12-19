@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using Kingmaker.EntitySystem.Entities;
+using Kingmaker.Pathfinding;
 using Kingmaker.UnitLogic.Abilities;
+using Kingmaker.View.Covers;
 using UnityEngine;
 using CompanionAI_v3.Analysis;
 using CompanionAI_v3.Core;
@@ -11,116 +13,300 @@ using CompanionAI_v3.Logging;
 namespace CompanionAI_v3.Planning.Planners
 {
     /// <summary>
-    /// Navigator opening: Point of Curiosity pulls enemies together, then Lidless Stare (a cone) hits the group.
-    /// Runs before buffs so the setup cannot eat the AP the combo needs. Each step is one action marked ReplanAfter,
-    /// so the next step (and the rest of the turn) is planned from where the enemies actually ended up.
-    ///  - Lidless Stare already hits enough enemies safely: cast it now.
-    ///  - Otherwise, if a pull point would bring enough enemies into the cone and AP covers both: cast Point of
-    ///    Curiosity. The pull is predicted (enemies may pass the Willpower test and stay), so it needs a clear gain.
-    ///  - Nothing But a Navigator (Cassia's insanity: Navigator abilities cost 1 AP less and can be reused this
-    ///    round, each use hurts her and adds 3 bleeding) goes first when the combo is on and her HP can take it:
-    ///    always if the combo is unaffordable without the discount, otherwise only with HP to spare.
+    /// Navigator damage first. Cassia is an Officer/Grand Strategist on paper, but her Navigator powers out-damage
+    /// her archetype, so they are planned before buffs. One damage power a turn: Lidless Stare (cone) or Immolate the
+    /// Soul (line + soul burn), whichever shape does more damage to where the enemies stand. A second one only after
+    /// Nothing But a Navigator this turn, whose point is reusing Navigator powers. Game rules that fix the order:
+    ///  - Lidless Stare prevents any other attack this turn, so with two casts Immolate the Soul goes first.
+    ///  - Both powers drop her movement to 0, so any move comes first.
+    /// Turn order, one action per plan step (each marked ReplanAfter, so the next step is planned from where enemies
+    /// actually ended up):
+    ///  1. Pull (Point of Curiosity) or fear (Zone of Fear) when predicted to put more enemies in the cone.
+    ///  2. Step in, if she has not moved, when a reachable tile clearly beats casting from here (expected damage from
+    ///     the game's own damage preview). The caller plans buffs from here first, holding
+    ///     back the casts' AP, while allies are still in range.
+    ///  3. Waking Nightmare on enemies the casts can reach.
+    ///  4. Nothing But a Navigator (her insanity: Navigator powers cost 1 AP less and can be reused this round; each use
+    ///     hurts her and adds 3 bleeding) when the cast needs the discount, or hits 2+ enemies and her HP is high.
+    ///  5. The damage power.
+    /// No cast is aimed with an ally in its pattern.
     /// </summary>
     public static class NavigatorComboPlanner
     {
         private const string LidlessStareGuid = "b932b545f5d8460ab562b0003294e775";
-        private const string PointOfCuriosityGuid = "b0d4e6b6b3534497bb21590826c34d13";
-
-        /// <summary>Enemies Lidless Stare must hit to be worth opening with.</summary>
-        private const int MinConeHits = 3;
-
-        /// <summary>Cells Point of Curiosity moves each affected enemy toward the point (ability text).</summary>
-        private const float PullTiles = 3f;
-
-        /// <summary>Pull radius around the point when the pattern cannot be read (ability text: 6 cells).</summary>
-        private const float DefaultPullRadiusTiles = 6f;
-
-        /// <summary>Predicted cone hits the pull must add over casting the cone now.</summary>
-        private const int MinPullGain = 2;
-
+        private const string ImmolateTheSoulGuid = "08767fbd714148ae88d5b1daf1dbc327";
+        private const string WakingNightmareGuid = "3db1b866b28e4256b359b89f45a6f38a";
         private const string NothingButANavigatorGuid = "84927ce321304848a1e3ce85cd69d803";
-        /// <summary>HP Cassia needs to cast her insanity when the combo needs the AP discount.</summary>
+
+        /// <summary>How much more expected damage counts as clearly better (5%).</summary>
+        private const float DamageMargin = 1.05f;
+
+        /// <summary>Insanity's self-damage is only worth it for casts hitting this many enemies (unless needed for AP).</summary>
+        private const int MinInsanityHits = 2;
+
+        /// <summary>Reachable tiles fully evaluated for the step-in (pre-ranked by enemies inside the powers' reach).</summary>
+        private const int MaxStepCandidates = 24;
+
+        /// <summary>HP Cassia needs to cast her insanity when the casts need the AP discount.</summary>
         private const float InsanityMinHP = 60f;
-        /// <summary>HP Cassia needs to cast it only for the extra casts (combo affordable anyway).</summary>
+        /// <summary>HP Cassia needs to cast it only for the bigger turn (casts affordable anyway).</summary>
         private const float InsanityComfortHP = 80f;
 
-        public static List<PlannedAction> PlanOpening(Situation situation, TurnState turnState, ref float remainingAP)
+        /// <summary>Knows Lidless Stare or Immolate the Soul.</summary>
+        public static bool HasDamagePower(IEnumerable<Ability> abilities)
         {
+            foreach (var ability in abilities)
+            {
+                string guid = ability?.Data?.Blueprint?.AssetGuid?.ToString();
+                if (guid == LidlessStareGuid || guid == ImmolateTheSoulGuid) return true;
+            }
+            return false;
+        }
+
+        /// <param name="stepInReserveAP">Set when the result is a step-in move: the AP to keep for what follows it.
+        /// The caller may plan buffs (cast from here, while allies are in range) before the move.</param>
+        public static List<PlannedAction> PlanOpening(Situation situation, TurnState turnState, ref float remainingAP, out float stepInReserveAP)
+        {
+            stepInReserveAP = 0f;
             var unit = situation?.Unit;
             if (unit == null || !situation.HasLivingEnemies) return null;
 
-            var stare = Find(situation.AvailableAttacks, LidlessStareGuid);
-            if (stare == null) return null;
-            float stareCost = CombatAPI.GetAbilityAPCost(stare);
-
             var insanity = DrawbackAbilityPlanner.FindAvailable(unit, NothingButANavigatorGuid);
-            bool insanityOk = insanity != null && situation.HPPercent >= InsanityMinHP;
+            // Once active its discount is already in the game's AP costs, and casting it again only hurts her
+            bool insanityUsed = turnState != null && turnState.HasUsedAbility(NothingButANavigatorGuid);
+            bool insanityOk = insanity != null && !insanityUsed && situation.HPPercent >= InsanityMinHP;
             float discount = insanityOk ? 1f : 0f;
-            if (Mathf.Max(0f, stareCost - discount) > remainingAP) return null;
+
+            // One damage power a turn unless her insanity is up (it exists to reuse Navigator powers)
+            bool castDamage = turnState != null
+                && (turnState.HasUsedAbility(LidlessStareGuid) || turnState.HasUsedAbility(ImmolateTheSoulGuid));
+            if (castDamage && !insanityUsed) return null;
+
+            var stare = Affordable(Find(situation.AvailableAttacks, LidlessStareGuid), remainingAP, discount);
+            var immolate = Affordable(Find(situation.AvailableAttacks, ImmolateTheSoulGuid), remainingAP, discount);
+            if (stare == null && immolate == null) return null;
 
             var enemies = Living(situation.Enemies);
-            var now = AoESafetyChecker.FindBestDirectionalAoETarget(stare, unit, enemies, situation.Allies, 1);
-            int hitsNow = now != null && now.IsSafe && now.PrimaryTarget != null ? now.EnemiesHit : 0;
+            var here = BestCast(stare, immolate, unit, unit.Position, enemies, situation.Allies, discount);
 
-            if (hitsNow >= MinConeHits)
+            // 1. Pull/fear enemies into the cone, when that beats the best cast from here (cone or line)
+            if (stare != null)
             {
-                if (insanityOk && (stareCost > remainingAP || situation.HPPercent >= InsanityComfortHP))
-                    return Insanity(situation, insanity, $"Lidless Stare hits {hitsNow}");
-                if (stareCost > remainingAP) return null;
-
-                remainingAP -= stareCost;
-                Log.Planning.Info($"[NavigatorCombo] {unit.CharacterName}: Lidless Stare hits {hitsNow} enemies - casting first");
-                var cast = PlannedAction.Attack(stare, now.PrimaryTarget, $"Lidless Stare on {hitsNow} enemies", stareCost);
-                cast.ReplanAfter = true;
-                return new List<PlannedAction> { cast };
-            }
-
-            if (turnState != null && turnState.GetContext(StrategicContextKeys.NavigatorPullUsed, false)) return null;
-
-            var pull = Find(situation.AvailableDebuffs, PointOfCuriosityGuid);
-            if (pull == null) return null;
-            float pullCost = CombatAPI.GetAbilityAPCost(pull);
-            float discountedCombo = Mathf.Max(0f, pullCost - discount) + Mathf.Max(0f, stareCost - discount);
-            if (discountedCombo > remainingAP) return null;
-
-            var stareInfo = CombatAPI.GetPatternInfo(stare);
-            if (stareInfo == null || stareInfo.Radius <= 0f) return null;
-            float pullRadius = CombatAPI.GetAoERadius(pull);
-            if (pullRadius <= 0f) pullRadius = DefaultPullRadiusTiles;
-            float pullRange = CombatAPI.GetAbilityRangeInTiles(pull);
-
-            Vector3? bestPoint = null;
-            int bestHits = 0;
-            foreach (var point in CandidatePoints(unit.Position, enemies, stareInfo.Radius))
-            {
-                if (CombatAPI.MetersToTiles(Vector3.Distance(unit.Position, point)) > pullRange) continue;
-                if (!CombatAPI.CanUseAbilityOnPoint(pull, point, out _)) continue;
-
-                int hits = PredictConeHits(unit.Position, point, enemies, situation.Allies, stareInfo, pullRadius);
-                if (hits > bestHits)
+                var displacement = NavigatorSetupPlanner.PlanDisplacement(situation, turnState, stare, here.Aim.Hits,
+                    remainingAP - Cost(stare, discount), enemies);
+                if (displacement != null)
                 {
-                    bestHits = hits;
-                    bestPoint = point;
+                    remainingAP -= displacement.APCost;
+                    return new List<PlannedAction> { displacement };
                 }
             }
 
-            if (!bestPoint.HasValue || bestHits < MinConeHits || bestHits < hitsNow + MinPullGain)
+            // 2. Step in: the casts drop her movement to 0, so this is the last chance to move
+            var stepIn = PlanStepIn(situation, stare, immolate, enemies, remainingAP, discount, here, out float reserve);
+            if (stepIn != null)
             {
-                Log.Planning.Info($"[NavigatorCombo] {unit.CharacterName}: no worthwhile pull (cone now={hitsNow}, after pull={bestHits})");
+                stepInReserveAP = reserve;
+                return stepIn;
+            }
+            if (here.IsEmpty) return null;
+
+            // 3. Waking Nightmare on what the cast can reach
+            var nightmare = NavigatorSetupPlanner.PlanNightmare(situation, turnState, unit.Position,
+                CombatAPI.GetAoERadius(here.Aim.Ability), remainingAP - here.Cost, enemies);
+            if (nightmare != null)
+            {
+                remainingAP -= nightmare.APCost;
+                return new List<PlannedAction> { nightmare };
+            }
+
+            // 4. Insanity before the damage cast
+            if (insanityOk && (here.RawCost > remainingAP || (here.Aim.Hits >= MinInsanityHits && situation.HPPercent >= InsanityComfortHP)))
+            {
+                var insanityCast = Insanity(situation, insanity, here.Describe());
+                if (insanityCast != null) return insanityCast;
+            }
+
+            // 5. The damage power. With two casts (insanity turns) Immolate the Soul goes first: Lidless Stare ends her attacks.
+            var next = here.Aim;
+            bool twoCasts = castDamage
+                || (insanityUsed && stare != null && immolate != null && Cost(stare, 0f) + Cost(immolate, 0f) <= remainingAP);
+            if (twoCasts && next.Ability == stare && immolate != null)
+            {
+                var line = BestAim(immolate, unit, unit.Position, enemies, situation.Allies);
+                if (line.Ability != null) next = line;
+            }
+            float cost = CombatAPI.GetAbilityAPCost(next.Ability);
+            if (cost > remainingAP) return null;
+
+            remainingAP -= cost;
+            Log.Planning.Info($"[NavigatorCombo] {unit.CharacterName}: {next.Ability.Name} {next.Describe()} - casting before buffs");
+            var cast = PlannedAction.Attack(next.Ability, next.Target, $"{next.Ability.Name} {next.Describe()}", cost);
+            cast.ReplanAfter = true;
+            return new List<PlannedAction> { cast };
+        }
+
+        /// <summary>A power aimed at a target, with its expected result from one caster position.</summary>
+        private struct Aim
+        {
+            public AbilityData Ability;
+            public BaseUnitEntity Target;
+            public int Hits;
+            /// <summary>Expected enemy damage from the game's preview; negative when the preview gave nothing.</summary>
+            public float Damage;
+
+            public string Describe() => Damage >= 0f ? $"on {Hits} enemies (~{Damage:F0} dmg)" : $"on {Hits} enemies";
+        }
+
+        /// <summary>The better of the two damage powers from one position, with its AP cost.</summary>
+        private struct Cast
+        {
+            public Aim Aim;
+            /// <summary>AP with the insanity discount (if she can take it).</summary>
+            public float Cost;
+            /// <summary>AP without the discount.</summary>
+            public float RawCost;
+
+            public bool IsEmpty => Aim.Ability == null;
+            public string Describe() => IsEmpty ? "nothing" : $"{Aim.Ability.Name} {Aim.Describe()}";
+
+            /// <summary>Expected damage decides when both have a preview, enemies hit otherwise.</summary>
+            public bool BeatsClearly(Cast other) => Beats(Aim, other.Aim);
+            public bool Ties(Cast other) => !BeatsClearly(other) && !other.BeatsClearly(this);
+        }
+
+        private static bool Beats(Aim a, Aim b)
+        {
+            if (b.Ability == null) return a.Ability != null;
+            if (a.Ability == null) return false;
+            if (a.Damage >= 0f && b.Damage >= 0f) return a.Damage > b.Damage * DamageMargin;
+            return a.Hits > b.Hits;
+        }
+
+        /// <summary>Cone or line, whichever shape does more to where the enemies stand from here.</summary>
+        private static Cast BestCast(AbilityData stare, AbilityData immolate, BaseUnitEntity unit, Vector3 from,
+            List<BaseUnitEntity> enemies, List<BaseUnitEntity> allies, float discount)
+        {
+            var cone = stare != null ? BestAim(stare, unit, from, enemies, allies) : default;
+            var line = immolate != null ? BestAim(immolate, unit, from, enemies, allies) : default;
+            var best = Beats(line, cone) ? line : cone;
+            if (best.Ability == null) return default;
+            return new Cast { Aim = best, Cost = Cost(best.Ability, discount), RawCost = Cost(best.Ability, 0f) };
+        }
+
+        /// <summary>Best safe aim of a power from a position: no ally in the pattern (geometry and the game's preview).</summary>
+        private static Aim BestAim(AbilityData power, BaseUnitEntity unit, Vector3 from, List<BaseUnitEntity> enemies,
+            List<BaseUnitEntity> allies)
+        {
+            var pattern = AoESafetyChecker.FindBestDirectionalAoETargetFromPosition(power, unit, from, enemies, allies, 1);
+            if (pattern == null || !pattern.IsSafe || pattern.PrimaryTarget == null || pattern.EnemiesHit < 1) return default;
+
+            var estimate = AoEDamageEstimator.Estimate(power, pattern.PrimaryTarget, from);
+            if (estimate.Valid && estimate.AlliesHit > 0) return default;
+            var aim = new Aim
+            {
+                Ability = power,
+                Target = pattern.PrimaryTarget,
+                Hits = estimate.Valid ? estimate.EnemiesHit : pattern.EnemiesHit,
+                Damage = estimate.Valid ? estimate.EnemyDamage : -1f,
+            };
+            return aim.Hits >= 1 ? aim : default;
+        }
+
+        /// <summary>
+        /// Move to the reachable tile whose casts clearly beat casting from here. Moves that provoke attacks or cross
+        /// hazards are skipped, and the tile must see its targets. Ties go to the tile farther from the nearest enemy,
+        /// then the shorter move. <paramref name="reserve"/>: AP for the cast and Waking Nightmare after the move.
+        /// </summary>
+        private static List<PlannedAction> PlanStepIn(Situation situation, AbilityData stare, AbilityData immolate,
+            List<BaseUnitEntity> enemies, float remainingAP, float discount, Cast here, out float reserve)
+        {
+            reserve = 0f;
+            var unit = situation.Unit;
+            if (situation.IsExtraTurn || situation.CurrentMP <= 0f) return null;
+            // Judged by an actual move: buffs planned before the step-in replan after each cast.
+            if (situation.HasMovedThisTurn) return null;
+
+            float reachTiles = Mathf.Max(stare != null ? CombatAPI.GetAoERadius(stare) : 0f,
+                                         immolate != null ? CombatAPI.GetAoERadius(immolate) : 0f);
+            if (reachTiles <= 0f) return null;
+
+            var tiles = MovementAPI.FindAllReachableTilesWithThreatsSync(unit);
+            if (tiles == null || tiles.Count == 0) return null;
+
+            bool avoidHazardZones = !CombatAPI.IsUnitInHazardZone(unit);
+            var candidates = new List<KeyValuePair<CustomGridNodeBase, float>>();
+            foreach (var kvp in tiles)
+            {
+                var cell = kvp.Value;
+                var node = cell.Node as CustomGridNodeBase;
+                if (node == null || !cell.IsCanStand) continue;
+                if (cell.ProvokedAttacks > 0 || cell.EnteredAoE > 0 || cell.StepsInsideDamagingAoE > 0) continue;
+                if (!BattlefieldGrid.Instance.ValidateNode(unit, node)) continue;
+                var pos = node.Vector3Position;
+                if (avoidHazardZones && CombatAPI.IsPositionInHazardZone(pos, unit)) continue;
+
+                int inReach = 0;
+                float nearest = float.MaxValue;
+                foreach (var enemy in enemies)
+                {
+                    float d = CombatAPI.MetersToTiles(Vector3.Distance(pos, enemy.Position));
+                    if (d <= reachTiles) inReach++;
+                    if (d < nearest) nearest = d;
+                }
+                if (inReach == 0) continue;
+                // Pre-rank: enemies within reach first, distance from the nearest enemy second
+                candidates.Add(new KeyValuePair<CustomGridNodeBase, float>(node, inReach * 100f + nearest));
+            }
+            if (candidates.Count == 0)
+            {
+                if (here.IsEmpty)
+                    Log.Planning.Info($"[NavigatorCombo] {unit.CharacterName}: no reachable tile puts an enemy in reach of a Navigator power");
+                return null;
+            }
+            candidates.Sort((a, b) => b.Value.CompareTo(a.Value));
+
+            CustomGridNodeBase bestNode = null;
+            var best = default(Cast);
+            float bestNearest = 0f, bestMove = 0f;
+            int evaluated = 0;
+            foreach (var candidate in candidates)
+            {
+                if (evaluated >= MaxStepCandidates) break;
+                evaluated++;
+                var node = candidate.Key;
+                var pos = node.Vector3Position;
+                var combo = BestCast(stare, immolate, unit, pos, enemies, situation.Allies, discount);
+                if (combo.IsEmpty || !CanSee(unit, node, combo.Aim.Target)) continue;
+
+                float nearest = NearestTiles(enemies, pos);
+                float move = Vector3.Distance(unit.Position, pos);
+                bool better = combo.BeatsClearly(best)
+                    || (combo.Ties(best) && (nearest > bestNearest + 0.5f
+                        || (Mathf.Abs(nearest - bestNearest) <= 0.5f && move < bestMove)));
+                if (!better) continue;
+                bestNode = node;
+                best = combo;
+                bestNearest = nearest;
+                bestMove = move;
+            }
+
+            if (bestNode == null || !best.BeatsClearly(here))
+            {
+                if (here.IsEmpty)
+                    Log.Planning.Info($"[NavigatorCombo] {unit.CharacterName}: no reachable tile gives a safe Navigator cast (checked {evaluated} tiles)");
                 return null;
             }
 
-            if (insanityOk && (pullCost + stareCost > remainingAP || situation.HPPercent >= InsanityComfortHP))
-                return Insanity(situation, insanity, $"pull then Lidless Stare on {bestHits} predicted");
-            if (pullCost + stareCost > remainingAP) return null;
-
-            remainingAP -= pullCost;
-            turnState?.SetContext(StrategicContextKeys.NavigatorPullUsed, true);
-            Log.Planning.Info($"[NavigatorCombo] {unit.CharacterName}: Point of Curiosity at ({bestPoint.Value.x:F1},{bestPoint.Value.z:F1}) " +
-                $"to group enemies for Lidless Stare (cone now={hitsNow}, predicted={bestHits})");
-            var pullAction = PlannedAction.PositionalDebuff(pull, bestPoint.Value, $"Group enemies for Lidless Stare ({bestHits} predicted)", pullCost);
-            pullAction.ReplanAfter = true;
-            return new List<PlannedAction> { pullAction };
+            var nightmare = Find(situation.AvailableDebuffs, WakingNightmareGuid);
+            reserve = Mathf.Min(remainingAP, best.RawCost + (nightmare != null ? CombatAPI.GetAbilityAPCost(nightmare) : 0f));
+            var dest = bestNode.Vector3Position;
+            TeamBlackboard.Instance?.ReserveMovePosition(dest);
+            string versus = here.IsEmpty ? "nothing in reach here" : $"here: {here.Describe()}";
+            Log.Planning.Info($"[NavigatorCombo] {unit.CharacterName}: stepping to ({dest.x:F1},{dest.z:F1}) for {best.Describe()} " +
+                $"({versus}; nearest enemy {bestNearest:F1}t, move {bestMove:F1}m)");
+            var moveAction = PlannedAction.Move(dest, $"Step in for {best.Describe()}");
+            moveAction.ReplanAfter = true;
+            return new List<PlannedAction> { moveAction };
         }
 
         private static List<PlannedAction> Insanity(Situation situation, AbilityData insanity, string payoff)
@@ -136,73 +322,31 @@ namespace CompanionAI_v3.Planning.Planners
             return new List<PlannedAction> { cast };
         }
 
-        /// <summary>
-        /// Pull points to try: along the direction to each enemy, at distances inside the cone, so the pulled
-        /// group lands in front of the caster.
-        /// </summary>
-        private static IEnumerable<Vector3> CandidatePoints(Vector3 caster, List<BaseUnitEntity> enemies, float coneTiles)
+        private static float Cost(AbilityData power, float discount)
+            => Mathf.Max(0f, CombatAPI.GetAbilityAPCost(power) - discount);
+
+        private static AbilityData Affordable(AbilityData power, float remainingAP, float discount)
+            => power != null && Cost(power, discount) <= remainingAP ? power : null;
+
+        private static bool CanSee(BaseUnitEntity unit, CustomGridNodeBase from, BaseUnitEntity target)
         {
-            float coneMeters = CombatAPI.TilesToMeters(coneTiles);
+            if (!(target.Position.GetNearestNodeXZ() is CustomGridNodeBase targetNode)) return false;
+            var los = LosCalculations.GetWarhammerLos(from, unit.SizeRect, targetNode, target.SizeRect);
+            return los.CoverType != LosCalculations.CoverType.Invisible;
+        }
+
+        private static float NearestTiles(List<BaseUnitEntity> enemies, Vector3 pos)
+        {
+            float nearest = float.MaxValue;
             foreach (var enemy in enemies)
             {
-                var dir = enemy.Position - caster;
-                dir.y = 0f;
-                if (dir.sqrMagnitude < 0.01f) continue;
-                dir.Normalize();
-                for (float f = 0.4f; f <= 0.81f; f += 0.2f)
-                    yield return caster + dir * (coneMeters * f);
+                float d = CombatAPI.MetersToTiles(Vector3.Distance(pos, enemy.Position));
+                if (d < nearest) nearest = d;
             }
+            return nearest;
         }
 
-        /// <summary>
-        /// Enemies inside the cone (aimed at the pull point) after every enemy within the pull radius moves up to
-        /// PullTiles toward the point. Returns 0 if an ally stands in the cone: Lidless Stare hits everyone.
-        /// </summary>
-        private static int PredictConeHits(Vector3 caster, Vector3 point, List<BaseUnitEntity> enemies,
-            List<BaseUnitEntity> allies, CombatAPI.PatternInfo cone, float pullRadiusTiles)
-        {
-            var aim = point - caster;
-            aim.y = 0f;
-            if (aim.sqrMagnitude < 0.01f) return 0;
-            aim.Normalize();
-
-            if (allies != null)
-            {
-                foreach (var ally in allies)
-                {
-                    if (ally == null || !ally.IsConscious) continue;
-                    if (InCone(caster, aim, ally.Position, cone)) return 0;
-                }
-            }
-
-            float pullMeters = CombatAPI.TilesToMeters(PullTiles);
-            int hits = 0;
-            foreach (var enemy in enemies)
-            {
-                var pos = enemy.Position;
-                float distTiles = CombatAPI.MetersToTiles(Vector3.Distance(pos, point));
-                if (distTiles <= pullRadiusTiles && distTiles > 1f)
-                {
-                    var toPoint = point - pos;
-                    float step = Mathf.Min(pullMeters, toPoint.magnitude - CombatAPI.TilesToMeters(1f));
-                    if (step > 0f) pos += toPoint.normalized * step;
-                }
-                if (InCone(caster, aim, pos, cone)) hits++;
-            }
-            return hits;
-        }
-
-        private static bool InCone(Vector3 caster, Vector3 aim, Vector3 pos, CombatAPI.PatternInfo cone)
-        {
-            var to = pos - caster;
-            to.y = 0f;
-            if (CombatAPI.MetersToTiles(to.magnitude) > cone.Radius) return false;
-            if (to.sqrMagnitude < 0.01f) return true;
-            float halfAngle = cone.Angle > 0f ? cone.Angle * 0.5f : 45f;
-            return Vector3.Angle(aim, to) <= halfAngle;
-        }
-
-        private static AbilityData Find(List<AbilityData> abilities, string guid)
+        internal static AbilityData Find(List<AbilityData> abilities, string guid)
         {
             if (abilities == null) return null;
             foreach (var a in abilities)

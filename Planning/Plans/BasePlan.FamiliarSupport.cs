@@ -697,13 +697,25 @@ namespace CompanionAI_v3.Planning.Plans
                 return null;
             }
 
-            // ★ v3.22.6: Apprehend 대상 기록 (턴 간 보존)
-            TeamBlackboard.Instance.SetMastiffApprehendTarget(masterId, targetEnemy.UniqueId);
+            // The lock is recorded by TurnOrchestrator once the cast succeeds, not here:
+            // a replan before the cast would otherwise see a lock for an Apprehend that never happened.
             remainingAP -= apCost;
 
-            Log.Planning.Info($"[{RoleName}] ★ Mastiff Apprehend: {targetEnemy.CharacterName} (locked until eliminated)");
+            Log.Planning.Info($"[{RoleName}] Mastiff Apprehend planned: {targetEnemy.CharacterName}");
             return PlannedAction.Attack(apprehend, targetEnemy,
                 $"Mastiff Apprehend on {targetEnemy.CharacterName}", apCost);
+        }
+
+        /// <summary>True if this plan already queues an Apprehend! (Protect would cancel it).</summary>
+        protected static bool HasPlannedApprehend(List<PlannedAction> actions)
+        {
+            if (actions == null) return false;
+            for (int i = 0; i < actions.Count; i++)
+            {
+                var ability = actions[i].Ability;
+                if (ability != null && FamiliarAbilities.IsApprehendAbility(ability)) return true;
+            }
+            return false;
         }
 
         /// <summary>

@@ -359,7 +359,8 @@ namespace CompanionAI_v3.Planning.Plans
             // ★ v3.6.4: MP(타일)를 미터로 변환하여 distanceToNearest(미터)와 비교
             float movementRangeMeters = CombatAPI.TilesToMeters(situation.CurrentMP);
 
-            if (distanceToNearest > movementRangeMeters + 10f) return 0f;  // 10m 버퍼
+            float reachMeters = Math.Max(10f, CombatAPI.TilesToMeters(situation.WeaponRange.EffectiveRange));
+            if (distanceToNearest > movementRangeMeters + reachMeters) return 0f;
 
             float defaultAttackCost = situation.PrefersRanged ? DEFAULT_RANGED_ATTACK_COST : DEFAULT_MELEE_ATTACK_COST;
             float attackCost = defaultAttackCost;

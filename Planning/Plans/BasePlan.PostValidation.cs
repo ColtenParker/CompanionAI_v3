@@ -30,40 +30,38 @@ namespace CompanionAI_v3.Planning.Plans
             ref bool didPlanAttack,
             ref float remainingAP)
         {
-            var firstMoveAction = CollectionHelper.FirstOrDefault(actions, a => a.Type == ActionType.Move);
-            UnityEngine.Vector3 validationPosition;
-            bool hasMoveForValidation = firstMoveAction?.MoveDestination != null;
-
-            if (hasMoveForValidation)
-                validationPosition = firstMoveAction.MoveDestination.Value;
-            else
-                validationPosition = situation.Unit.Position;
-
-            // ★ v3.9.10: 게임 API (CanTargetFromPosition) 사용 — Analyzer와 동일한 LOS 검증
-            // 기존 CanReachTargetFromPosition은 LosCalculations.HasLos() 사용 → 게임 API와 결과 불일치
-            var validationNode = validationPosition.GetNearestNodeXZ() as CustomGridNodeBase;
+            // Walk the plan in order: each attack is checked from where the unit stands when it is cast
+            // (attack-then-retreat from here, move-then-attack from the destination).
+            var node = situation.Unit.Position.GetNearestNodeXZ() as CustomGridNodeBase;
+            bool moved = false;
             var invalidAttacks = new List<PlannedAction>();
-
-            if (validationNode == null)
-            {
-                Log.Planning.Warn($"[{RoleName}] Attack validation skipped: validation node not found");
-                return 0;
-            }
 
             foreach (var action in actions)
             {
+                if (action.Type == ActionType.Move && action.MoveDestination.HasValue)
+                {
+                    node = action.MoveDestination.Value.GetNearestNodeXZ() as CustomGridNodeBase;
+                    moved = true;
+                    continue;
+                }
                 if (action.Type != ActionType.Attack && action.Type != ActionType.Debuff) continue;
                 if (action.Ability == null) continue;
 
-                var targetEntity = action.Target?.Entity as BaseUnitEntity;
-                if (targetEntity == null) continue;  // Point 타겟은 스킵
-
-                string reason;
-                if (!CombatAPI.CanTargetFromPosition(action.Ability, validationNode, targetEntity, out reason))
+                // node == null: position unknown (off the grid, or after a gap closer) - checked for real when it executes
+                if (node != null && action.Target?.Entity is BaseUnitEntity targetEntity
+                    && !CombatAPI.CanTargetFromPosition(action.Ability, node, targetEntity, out string reason))
                 {
                     invalidAttacks.Add(action);
                     Log.Planning.Warn($"[{RoleName}] Attack validation FAILED: {action.Ability.Name} -> {targetEntity.CharacterName} " +
-                        $"({reason}, from {(hasMoveForValidation ? "move destination" : "current position")})");
+                        $"({reason}, from {(moved ? "move destination" : "current position")})");
+                    continue;
+                }
+
+                if (AbilityDatabase.IsGapCloser(action.Ability))
+                {
+                    node = action.MoveDestination.HasValue
+                        ? action.MoveDestination.Value.GetNearestNodeXZ() as CustomGridNodeBase : null;
+                    moved = true;
                 }
             }
 

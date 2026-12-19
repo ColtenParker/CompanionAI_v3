@@ -731,7 +731,7 @@ namespace CompanionAI_v3.Planning.Planners
 
                 // HP 비율 낮을수록 높은 점수
                 float hpPercent = CombatCache.GetHPPercent(ally);
-                score += (1f - hpPercent) * 100f;  // HP 0%면 100점 추가
+                score += (1f - hpPercent / 100f) * 100f;  // HP 0%면 100점 추가
 
                 // 탱크가 아닌 캐릭터 우선 (딜러/서포터 보호)
                 // 간단히 HP가 낮은 캐릭터를 우선시
@@ -797,7 +797,6 @@ namespace CompanionAI_v3.Planning.Planners
                 var action = BuildUltimateAction(heroic, situation, cost, roleName, "Heroic Act");
                 if (action != null)
                 {
-                    AbilityUsageTracker.MarkUsed(unitId, heroic);
                     remainingAP -= cost;
                     plannedBuffGuids?.Add(heroicGuid);  // dedup 등록
                     return action;
@@ -828,6 +827,9 @@ namespace CompanionAI_v3.Planning.Planners
                 if (plannedGuids != null && plannedGuids.Contains(debuffGuid)) continue;
 
                 if (AllyStateCache.HasBuff(target, debuff)) continue;
+
+                // Pull and fear only set up a Navigator cast; NavigatorSetupPlanner uses them when they pay off
+                if (NavigatorSetupPlanner.IsDisplacement(debuff)) continue;
 
                 // ★ v3.26.0: CC 저항률 체크 — 고저항 적에게 CC 스킬 억제
                 var classData = CombatAPI.GetClassificationData(debuff);
@@ -905,7 +907,7 @@ namespace CompanionAI_v3.Planning.Planners
                 float distToTarget = CombatCache.GetDistanceInTiles(situation.Unit, target);
                 float weaponRange = situation.PrimaryAttack != null
                     ? CombatAPI.GetAbilityRangeInTiles(situation.PrimaryAttack) : 1f;
-                float moveRange = CombatAPI.GetCurrentMP(situation.Unit) / CombatAPI.GridCellSize;
+                float moveRange = CombatAPI.GetCurrentMP(situation.Unit);  // MP is spent per cell, so it is already in tiles
                 float reachRange = weaponRange + moveRange;
 
                 if (distToTarget > reachRange)
@@ -1485,7 +1487,7 @@ namespace CompanionAI_v3.Planning.Planners
                 {
                     score += 20f;
                     // 적이 사거리 밖이면 MP 회복이 더 가치 높음
-                    if (situation.NearestEnemyDistance > situation.CurrentMP + 2f)
+                    if (situation.NearestEnemyDistanceTiles > situation.CurrentMP + 2f)
                         score += 30f;
                 }
 

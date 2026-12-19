@@ -602,7 +602,7 @@ namespace CompanionAI_v3.Analysis
                 // - ★ v3.9.18: 곧 행동할 적이 근처에 있으면 보호 긴급도↑
                 float score = targetingAlliesCount * WEIGHT_ENEMY_TARGETING_ALLY;
                 score += (nearbyEnemies.Count - targetingAlliesCount) * WEIGHT_ENEMY_HIT;
-                score += (1f - CombatCache.GetHPPercent(ally)) * 50f;  // HP 0%면 50점 추가
+                score += (1f - CombatCache.GetHPPercent(ally) / 100f) * 50f;  // HP 0%면 50점 추가
 
                 // ★ v3.9.18: 턴 순서 기반 보호 긴급도
                 float threatUrgency = GetAllyThreatUrgency(ally, nearbyEnemies);
@@ -620,7 +620,7 @@ namespace CompanionAI_v3.Analysis
 
                 Log.Analysis.Debug($"[TauntScorer] AllyTarget: {ally.CharacterName} - " +
                     $"enemies={nearbyEnemies.Count}, targetingAllies={targetingAlliesCount}, " +
-                    $"HP={CombatCache.GetHPPercent(ally):P0}, turnThreat={threatUrgency:+0;-0}, squishy={squishyBonus:+0;-0}, score={score:F0}");
+                    $"HP={CombatCache.GetHPPercent(ally):F0}%, turnThreat={threatUrgency:+0;-0}, squishy={squishyBonus:+0;-0}, score={score:F0}");
 
                 if (score > bestScore)
                 {

@@ -665,7 +665,7 @@ namespace CompanionAI_v3.Planning.Plans
 
             // ★ v3.22.6: Mastiff Protect — Apprehend 비활성 + 위협받는 아군 존재 시에만
             // (PlanFamiliarProtect 내부에서 Apprehend 배타 체크도 수행)
-            if (supportMode)
+            if (supportMode && !HasPlannedApprehend(actions))
             {
                 var familiarProtect = PlanFamiliarProtect(situation, ref remainingAP);
                 if (familiarProtect != null)

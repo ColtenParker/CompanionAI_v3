@@ -141,8 +141,8 @@ namespace CompanionAI_v3.GameInterface
                         // 1. 무기 공격만
                         if (abilityData.Weapon == null) continue;
 
-                        // 2. 재장전 제외
-                        if (AbilityDatabase.IsReload(abilityData)) continue;
+                        // 2. Same policy as the analyzer
+                        if (IsBarredFromFallback(abilityData, hpPercent)) continue;
 
                         // 3. ★ v3.0.17: 수류탄/폭발물 제외 (v2.2 포팅)
                         if (CombatHelpers.IsGrenadeOrExplosive(abilityData))
@@ -228,7 +228,7 @@ namespace CompanionAI_v3.GameInterface
 
                             // F4: 자해(HP 코스트) 능력 HP 게이트 — Blood Oath 등이 HP 임계값 아래에서 시전되어
                             //   빈사에 이르는 것 방지. 분석기가 걸러도 이 raw 재조회가 되살리던 누수 차단.
-                            if (IsSelfDamageBlockedAtHP(abilityData, hpPercent)) continue;
+                            if (IsBarredFromFallback(abilityData, hpPercent)) continue;
 
                             List<string> reasons;
                             if (IsAbilityAvailable(abilityData, out reasons))
@@ -275,7 +275,7 @@ namespace CompanionAI_v3.GameInterface
 
                             // F4: 자해 HP 게이트 (키벨라 Blood Oath 실증 누수 지점 — 게이트가 만든
                             //   "선호 공격 불가" 상태로 폴백 진입 후 여기서 자해 능력을 반환하던 경로).
-                            if (IsSelfDamageBlockedAtHP(abilityData, hpPercent)) continue;
+                            if (IsBarredFromFallback(abilityData, hpPercent)) continue;
 
                             List<string> reasons;
                             if (IsAbilityAvailable(abilityData, out reasons))
@@ -314,6 +314,13 @@ namespace CompanionAI_v3.GameInterface
         }
 
         /// <summary>
+        /// The analyzer's attack policy for code that searches raw abilities: no HP costs below the threshold, no
+        /// reloads, finishers, turn enders, multi-target abilities or familiar orders.
+        /// </summary>
+        private static bool IsBarredFromFallback(AbilityData ability, float hpPercent)
+            => IsSelfDamageBlockedAtHP(ability, hpPercent) || CombatHelpers.ShouldExcludeFromAttack(ability, false);
+
+        /// <summary>
         /// 자해 능력에 적용되는 HP 임계값(%) — DB 등록값(>0) 우선, 없으면 SC.SelfDamageDefaultHPThreshold.
         /// 게이트(IsSelfDamageBlockedAtHP)와 진단 로그가 같은 수치를 쓰도록 공개 (등록값/기본값 구분 관측용).
         /// </summary>
@@ -349,7 +356,9 @@ namespace CompanionAI_v3.GameInterface
             if (ability == null) return 1f;
             try
             {
-                return ability.CalculateActionPointCost();
+                // The game adds CostBonusAfterMinimum after its floor, so "free attack" effects
+                // (e.g. Firearm Mastery, -100) yield negative costs like -99. The game spends that as free.
+                return Math.Max(0, ability.CalculateActionPointCost());
             }
             catch (Exception ex)
             {
@@ -463,6 +472,7 @@ namespace CompanionAI_v3.GameInterface
                     bool isAttack = ability.Weapon != null ||
                                    IsOffensiveAbility(ability);
                     if (!isAttack) continue;
+                    if (Data.FamiliarAbilities.IsMastiffCommand(ability)) continue;
 
                     // F4/F14: 0-AP 자해 능력은 HP 임계값 아래에서 제외 (관통 원인 1 — API 내재화).
                     if (IsSelfDamageBlockedAtHP(ability, hpPercent)) continue;
@@ -505,7 +515,7 @@ namespace CompanionAI_v3.GameInterface
                 var enemies = GetEnemies(unit);
                 if (enemies.Count == 0) return false;
 
-                float movableTiles = remainingMP / GridCellSize;  // MP를 타일로 변환
+                float movableTiles = remainingMP;  // Movement points are spent per cell, so MP is already in tiles
 
                 foreach (var attack in zeroAPAttacks)
                 {
@@ -923,6 +933,25 @@ namespace CompanionAI_v3.GameInterface
             catch (Exception ex)
             {
                 if (Main.IsDebugEnabled) Log.Engine.Error(ex, $"[CombatAPI] IsMarkedAsPrey error");
+            }
+            return false;
+        }
+
+        /// <summary>True if the unit carries any buff applied by the ability with this GUID (traced through buff.Context.SourceAbility).</summary>
+        public static bool HasBuffFromAbility(BaseUnitEntity unit, string abilityGuid)
+        {
+            if (unit?.Buffs == null || string.IsNullOrEmpty(abilityGuid)) return false;
+            try
+            {
+                foreach (var buff in unit.Buffs)
+                {
+                    var guid = buff?.Context?.SourceAbility?.AssetGuid?.ToString();
+                    if (guid == abilityGuid) return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, $"[CombatAPI] HasBuffFromAbility failed for {unit.CharacterName}");
             }
             return false;
         }

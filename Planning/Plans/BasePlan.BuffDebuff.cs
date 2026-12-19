@@ -232,6 +232,8 @@ namespace CompanionAI_v3.Planning.Plans
                 if (plannedAbilityUseCounts != null && !string.IsNullOrEmpty(buffGuid))
                 {
                     plannedAbilityUseCounts.TryGetValue(buffGuid, out int plannedUses);
+                    // Cooldown-only abilities report no cast limit (-1), yet the first cast puts them on cooldown
+                    if (plannedUses > 0 && buff.Blueprint.CooldownRounds > 0) continue;
                     if (plannedUses > 0)
                     {
                         try

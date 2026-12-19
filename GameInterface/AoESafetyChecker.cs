@@ -84,7 +84,7 @@ namespace CompanionAI_v3.GameInterface
             {
                 try
                 {
-                    nativePattern = CombatAPI.GetAffectedNodes(ability, targetPosition, caster.Position);
+                    nativePattern = CombatAPI.GetAffectedNodes(ability, targetPosition, casterPosition ?? caster.Position);
                     nativePatternReady = !nativePattern.IsEmpty;
                 }
                 catch (Exception ex)
@@ -96,6 +96,8 @@ namespace CompanionAI_v3.GameInterface
             foreach (var unit in allUnits)
             {
                 if (unit == null || !unit.IsConscious) continue;
+                // Cast after a move: the caster will not be standing here (its own blast is checked above)
+                if (casterPosition.HasValue && unit == caster) continue;
 
                 bool inRange;
                 if (nativePatternReady)
@@ -736,7 +738,7 @@ namespace CompanionAI_v3.GameInterface
             catch (Exception ex)
             {
                 Log.Engine.Error(ex, $"[AoESafety] Chain check error");
-                return true;  // 에러 시 안전하게 허용 (기존 동작 유지)
+                return false;  // unknown chain: do not risk allies
             }
         }
 

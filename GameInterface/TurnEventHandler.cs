@@ -17,7 +17,8 @@ namespace CompanionAI_v3.GameInterface
     /// ★ v3.0.76: 게임의 턴 이벤트를 직접 구독
     /// AP 기반 추측 대신 게임 이벤트 활용
     /// </summary>
-    public class TurnEventHandler : ITurnStartHandler, ITurnEndHandler, ITurnBasedModeHandler
+    public class TurnEventHandler : ITurnStartHandler, ITurnEndHandler, ITurnBasedModeHandler,
+        IInterruptTurnStartHandler, IInterruptTurnEndHandler
     {
         private static TurnEventHandler _instance;
         private bool _isSubscribed = false;
@@ -76,6 +77,11 @@ namespace CompanionAI_v3.GameInterface
                 return;
             }
 
+            BeginControlledTurn(unit);
+        }
+
+        private static void BeginControlledTurn(BaseUnitEntity unit)
+        {
             Log.Engine.Debug($"[TurnEventHandler] Turn started for {unit.CharacterName}");
 
             // TurnOrchestrator에 새 턴 시작 알림
@@ -86,6 +92,25 @@ namespace CompanionAI_v3.GameInterface
 
             // ★ v3.10.0: 디시전 노드 도달 추적 초기화
             CustomBehaviourTreePatch.ClearDecisionNodeTracking(unit.UniqueId);
+        }
+
+        /// <summary>Extra turns raise their own events instead of the regular turn start/end.</summary>
+        public void HandleUnitStartInterruptTurn(InterruptionData interruptionData)
+        {
+            if (!Main.Enabled) return;
+            if (EventInvokerExtensions.MechanicEntity is BaseUnitEntity unit && TurnOrchestrator.Instance.ShouldControl(unit)
+                && !TurnOrchestrator.IsShipAIDelegated(unit))
+                BeginControlledTurn(unit);
+        }
+
+        public void HandleUnitEndInterruptTurn()
+        {
+            if (!Main.Enabled) return;
+            if (!(EventInvokerExtensions.MechanicEntity is BaseUnitEntity unit)) return;
+
+            Diagnostics.DamageAccuracyTracker.Instance.Flush(unit);
+            TurnOrchestrator.Instance.OnInterruptTurnEnd(unit);
+            CustomBehaviourTreePatch.ClearTurnStart(unit.UniqueId);
         }
 
         /// <summary>

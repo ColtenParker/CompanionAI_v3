@@ -116,6 +116,7 @@ namespace CompanionAI_v3.Planning.Plans
             PlanFreeAttackBuffs(actions, situation);
 
             // ★ v3.9.44: Phase 3.5 - 아군 버프 (CanTargetFriends=true 버프를 아군에게 사용)
+            float attackReserve = HideAttackAP(situation, ref remainingAP, budget.PostMoveReserved);
             if (remainingAP >= 1f)
             {
                 var allyBuffAction = PlanAllyBuff(situation, ref remainingAP);
@@ -125,6 +126,8 @@ namespace CompanionAI_v3.Planning.Plans
                     Log.Planning.Info($"[Tank] Phase 3.5: Ally buff planned - {allyBuffAction.Ability?.Name} -> {(allyBuffAction.Target?.Entity as BaseUnitEntity)?.CharacterName ?? "unknown"}");
                 }
             }
+
+            remainingAP += attackReserve;
 
             // ★ v3.1.25: Phase 4 - 스마트 도발 시스템
             // - 아군 타겟팅 적 탐지
@@ -190,13 +193,18 @@ namespace CompanionAI_v3.Planning.Plans
                             $"(enemies={bestOption.EnemiesAffected}, targetingAllies={bestOption.EnemiesTargetingAllies}, " +
                             $"requiresMove={bestOption.RequiresMove}, score={bestOption.Score:F0})");
 
+                        // The move only makes sense with the taunt: neither without the AP or a safe spot
+                        float apCost = CombatAPI.GetAbilityAPCost(bestOption.Ability);
+                        bool canTaunt = apCost <= remainingAP;
+
                         // 이동이 필요하면 먼저 이동 계획
-                        if (bestOption.RequiresMove)
+                        if (canTaunt && bestOption.RequiresMove)
                         {
                             // ★ v3.19.8: 도발 위치가 위험 구역이면 이동 취소 (현재 안전할 때만)
                             if (!situation.NeedsAoEEvacuation &&
                                 CombatAPI.IsPositionInHazardZone(bestOption.Position, situation.Unit))
                             {
+                                canTaunt = false;
                                 Log.Planning.Info($"[Tank] SmartTaunt: Taunt position REJECTED — in hazard zone");
                             }
                             else
@@ -209,8 +217,7 @@ namespace CompanionAI_v3.Planning.Plans
                         }
 
                         // 도발 액션 추가
-                        float apCost = CombatAPI.GetAbilityAPCost(bestOption.Ability);
-                        if (apCost <= remainingAP)
+                        if (canTaunt)
                         {
                             remainingAP -= apCost;
 
@@ -277,6 +284,9 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
+            // Markers, positional buffs and stratagems must leave AP for the attack
+            attackReserve = HideAttackAP(situation, ref remainingAP, budget.PostMoveReserved);
+
             // Phase 4.5: 마킹 (공격 전 적 지정)
             // ★ v3.9.50: Phase 5와 동일한 타겟 선택 (NearestEnemy 대신 TargetScorer + 위협 적 우선)
             if (situation.AvailableMarkers.Count > 0 && situation.HasHittableEnemies)
@@ -313,6 +323,8 @@ namespace CompanionAI_v3.Planning.Plans
             {
                 actions.Add(stratagemAction);
             }
+
+            remainingAP += attackReserve;
 
             // ★ v3.5.37: Phase 4.8 - AOE 공격 기회
             bool didPlanAttack = false;
@@ -472,12 +484,14 @@ namespace CompanionAI_v3.Planning.Plans
                         else
                         {
                             actions.Add(tacticalMoveAction);
+                        attackContext.HasPendingMove = true;
                             Log.Planning.Info($"[Tank] Phase 4.9: Tactical pre-attack move");
                         }
                     }
                     else
                     {
                         actions.Add(tacticalMoveAction);
+                        attackContext.HasPendingMove = true;
                         Log.Planning.Info($"[Tank] Phase 4.9: Tactical pre-attack move");
                     }
                 }
@@ -702,7 +716,7 @@ namespace CompanionAI_v3.Planning.Plans
                     if (budget.PostMoveReserved > 0 && situation.NearestEnemy != null
                         && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
                     {
-                        UnityEngine.Vector3? moveDestination = moveOrGapCloser.Target?.Point;
+                        UnityEngine.Vector3? moveDestination = moveOrGapCloser.MoveDestination ?? moveOrGapCloser.Target?.Point;
                         var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);
                         if (postMoveAttack != null)
                         {

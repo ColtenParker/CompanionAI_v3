@@ -38,6 +38,9 @@ namespace CompanionAI_v3.Core
         /// </summary>
         public const int MAX_MOVE_SETUP_FAILURES = 3;
 
+        /// <summary>Casts the game may reject or interrupt in one turn before the turn ends.</summary>
+        public const int MAX_CAST_FAILURES = 3;
+
         #endregion
 
         #region Thresholds

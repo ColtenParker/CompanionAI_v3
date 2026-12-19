@@ -207,6 +207,7 @@ namespace CompanionAI_v3.Core
             // 분석 시간 측정
             _profilerStopwatch.Restart();
 
+            RefreshCachesAfterActions(turnState);
             var situation = _analyzer.Analyze(unit, turnState);
             if (situation == null)
             {
@@ -233,6 +234,30 @@ namespace CompanionAI_v3.Core
 
             Log.Engine.Debug($"[Orchestrator] {unitName}: Analysis complete ({_profilerStopwatch.ElapsedMilliseconds}ms) — deferring plan to next frame");
             return ExecutionResult.Waiting("Analysis complete");
+        }
+
+        /// <summary>
+        /// Commands are done when analysis starts, so drop what earlier actions this turn made stale: HP of everyone a
+        /// heal or AoE touched, distances of enemies pulled or pushed. Tile data only changes with positions and deaths,
+        /// and is expensive to rebuild, so buffs and heals keep it.
+        /// </summary>
+        private static void RefreshCachesAfterActions(TurnState turnState)
+        {
+            int count = turnState.ActionCount;
+            if (turnState.AnalyzedActionCount == count) return;
+
+            bool boardChanged = false;
+            for (int i = turnState.AnalyzedActionCount; i < count && !boardChanged; i++)
+            {
+                var type = turnState.ExecutedActions[i].Type;
+                boardChanged = type != ActionType.Buff && type != ActionType.Heal && type != ActionType.Reload;
+            }
+            turnState.AnalyzedActionCount = count;
+
+            CombatCache.ClearAll();
+            if (!boardChanged) return;
+            MovementAPI.ClearEvaluationCache();
+            MovementAPI.InvalidateAiPathCache();
         }
 
         /// <summary>
@@ -309,8 +334,9 @@ namespace CompanionAI_v3.Core
                 {
                     bool apUnchanged = Math.Abs(currentGameAP - turnState.APAtLastPlanStart) < 0.01f;
                     bool noAttack = !turnState.HasAttackedThisTurn;
+                    bool mpSpent = situation.CurrentMP < turnState.MPAtLastPlanStart - 0.01f;
 
-                    if (apUnchanged && noAttack)
+                    if (apUnchanged && noAttack && !mpSpent)
                     {
                         turnState.StagnantPlanCount++;
                         Log.Engine.Warn($"[Orchestrator] {unitName}: Stagnant plan #{turnState.StagnantPlanCount} " +
@@ -329,6 +355,7 @@ namespace CompanionAI_v3.Core
                     }
                 }
                 turnState.APAtLastPlanStart = currentGameAP;
+                turnState.MPAtLastPlanStart = situation.CurrentMP;
 
                 Log.Engine.Info($"[Orchestrator] {unitName}: Creating new turn plan (continuation={turnState.Plan?.IsComplete ?? false})");
                 turnState.Plan = _planner.CreatePlan(situation, turnState);
@@ -957,6 +984,15 @@ namespace CompanionAI_v3.Core
             // AP=0이고 이미 행동했으면 안전장치로 턴 종료
             float currentMP = CombatAPI.GetCurrentMP(unit);
             float gameAP = CombatAPI.GetCurrentAP(unit);
+
+            // The end-of-turn cover move is the last thing a turn does: a new plan would walk back out of it
+            if (turnState.EndTurnCoverChecked && !turnState.EndTurnCoverPending
+                && (turnState.Plan == null || turnState.Plan.IsComplete))
+            {
+                Log.Engine.Info($"[Orchestrator] {unitName}: end-of-turn cover done - ending turn");
+                return ExecutionResult.EndTurn("End-of-turn cover done");
+            }
+
             if (gameAP <= 0 && turnState.ActionCount > 0)
             {
                 // 플랜에 Move가 남아있고 MP가 있으면 계속 진행 (Move는 AP 안 씀)
@@ -964,6 +1000,12 @@ namespace CompanionAI_v3.Core
                 if (pendingAction?.Type == ActionType.Move && currentMP > 0)
                 {
                     Log.Engine.Info($"[Orchestrator] {unitName}: AP=0 but Move pending with MP={currentMP:F1} - continuing");
+                }
+                // A planned attack that is free right now (e.g. a free grenade) runs; the executor validates it
+                else if (pendingAction?.Type == ActionType.Attack && pendingAction.Ability != null
+                    && CombatAPI.GetAbilityAPCost(pendingAction.Ability) <= 0f)
+                {
+                    Log.Engine.Info($"[Orchestrator] {unitName}: AP=0 but free attack pending ({pendingAction.Ability.Name}) - continuing");
                 }
                 // ★ v3.5.88: 0 AP 공격이 있으면 계속 진행 (Break Through → Slash 등)
                 // ★ v3.9.10: 단순 존재 확인이 아닌 사거리 도달 가능성까지 검증
@@ -1052,7 +1094,6 @@ namespace CompanionAI_v3.Core
                     if (_lastProcessedRound == -1)
                     {
                         CombatReportCollector.Instance.OnCombatStart();
-                        Diagnostics.AbilityAuditDump.StartOnce();  // one-time ability_audit.tsv (also covers saves loaded mid-combat)
 
                         // ★ Tactical Memory: 전투 시작 시 유사 적 구성 기억 회상
                         if (Main.Settings?.EnableTacticalMemory ?? true)
@@ -1244,6 +1285,15 @@ namespace CompanionAI_v3.Core
             {
                 AbilityUsageTracker.MarkUsed(unit.UniqueId, action.Ability);
 
+                // The mastiff stays on its Apprehend! target until that target goes down,
+                // so the lock starts only once the command has actually been issued.
+                if (FamiliarAbilities.IsApprehendAbility(action.Ability)
+                    && action.Target?.Entity is BaseUnitEntity apprehendTarget)
+                {
+                    TeamBlackboard.Instance.SetMastiffApprehendTarget(unit.UniqueId, apprehendTarget.UniqueId);
+                    Log.Engine.Info($"[Orchestrator] {unit.CharacterName}: mastiff locked on {apprehendTarget.CharacterName} until it goes down");
+                }
+
                 // 타겟이 있는 경우 타겟별 추적도 (공격 제외)
                 var targetEntity = action.Target?.Entity as BaseUnitEntity;
                 if (targetEntity != null && action.Type != ActionType.Attack)
@@ -1391,6 +1441,45 @@ namespace CompanionAI_v3.Core
             Log.Engine.Warn($"[Orchestrator] {unit.CharacterName}: Move setup failed — cancelling plan for replan " +
                 $"(setup failures={turnState.MoveSetupFailCount}/{GameConstants.MOVE_SETUP_FAILURES_BLOCK_MOVEMENT} before movement block)");
             return true;
+        }
+
+        /// <summary>
+        /// The game rejected or interrupted a cast after it was issued (and recorded as done). Takes the record back and
+        /// cancels the plan. True = keep the turn and replan; false = too many failures, let the turn end.
+        /// </summary>
+        public bool NotifyCastFailed(BaseUnitEntity unit)
+        {
+            if (unit == null) return false;
+            if (!_turnStates.TryGetValue(unit.UniqueId, out var turnState) || turnState == null) return false;
+
+            var failed = turnState.ExecutedActions.LastOrDefault(a => a.Ability != null);
+            if (failed != null)
+            {
+                failed.WasSuccessful = false;
+                if (failed.Type == ActionType.Attack)
+                    turnState.HasAttackedThisTurn = turnState.ExecutedActions.Any(a =>
+                        a.Type == ActionType.Attack && a.WasSuccessful == true);
+                if (FamiliarAbilities.IsApprehendAbility(failed.Ability))
+                    TeamBlackboard.Instance.ClearMastiffApprehendTarget(unit.UniqueId);
+            }
+
+            turnState.CastFailCount++;
+            turnState.Plan?.Cancel("Cast failed");
+            bool retry = turnState.CastFailCount < GameConstants.MAX_CAST_FAILURES;
+            Log.Engine.Warn($"[Orchestrator] {unit.CharacterName}: {failed?.Ability?.Name ?? "cast"} did not complete " +
+                $"({turnState.CastFailCount}/{GameConstants.MAX_CAST_FAILURES}) - {(retry ? "replanning" : "ending turn")}");
+            return retry;
+        }
+
+        /// <summary>
+        /// An extra turn (Bring It Down!, Finest Hour! ...) ended. The game sends no regular turn-end event for it, and
+        /// another extra turn in the same round must not inherit this one's used abilities or failure counters.
+        /// The interrupted unit's turn goes on, so the extended AI timeout stays.
+        /// </summary>
+        public void OnInterruptTurnEnd(BaseUnitEntity unit)
+        {
+            if (unit != null && _turnStates.Remove(unit.UniqueId))
+                Log.Engine.Info($"[Orchestrator] Extra turn ended for {unit.CharacterName}");
         }
 
         /// <summary>

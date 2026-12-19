@@ -227,7 +227,13 @@ namespace CompanionAI_v3.GameInterface
         public static void ClearEvaluationCache()
         {
             int beforeSize = _evalCache.Count;
-            if (beforeSize == 0) { _evalCache.Clear(); return; }  // 빈 cache clear 는 로그 skip
+            if (beforeSize == 0)  // nothing worth logging, but the whole-result caches can still hold entries
+            {
+                FindRangedCache.Clear();
+                FindMeleeCache.Clear();
+                FindRetreatCache.Clear();
+                return;
+            }
             int frame = UnityEngine.Time.frameCount;
             string callers;
             try

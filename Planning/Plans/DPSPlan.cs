@@ -333,7 +333,7 @@ namespace CompanionAI_v3.Planning.Plans
                                 break;  // 시퀀스 중단
                             }
 
-                            float apCost = ability.CalculateActionPointCost();
+                            float apCost = CombatAPI.GetAbilityAPCost(ability);
                             if (remainingAP >= apCost)
                             {
                                 var timing = AbilityDatabase.GetTiming(ability);
@@ -473,6 +473,8 @@ namespace CompanionAI_v3.Planning.Plans
             // ★ v3.9.44: Phase 4.1 - 아군 버프 (CanTargetFriends=true 버프를 아군에게 사용)
             // DPS도 아군에게 사용 가능한 버프(팀 버프, 보호 버프 등)가 있으면 아군에게 사용
             // 자기 공격 버프(Phase 4) 이후, 전투(Phase 5) 이전에 실행
+            if (lastEnemyAttackReserve <= 0f)
+                lastEnemyAttackReserve = HideAttackAP(situation, ref remainingAP, 0f);
             if (!isRetreatMode && remainingAP >= 1f)
             {
                 var allyBuffAction = PlanAllyBuff(situation, ref remainingAP);
@@ -482,6 +484,10 @@ namespace CompanionAI_v3.Planning.Plans
                     Log.Planning.Info($"[DPS] Phase 4.1: Ally buff planned - {allyBuffAction.Ability?.Name} -> {(allyBuffAction.Target?.Entity as BaseUnitEntity)?.CharacterName ?? "unknown"}");
                 }
             }
+
+            // The AoE, kill-sequence and combo phases below are attacks: give them the AP held back from the buffs
+            remainingAP += lastEnemyAttackReserve;
+            lastEnemyAttackReserve = 0f;
 
             // ★ v3.1.16: didPlanAttack 변수를 여기서 미리 선언 (Phase 4.4 AOE용)
             bool didPlanAttack = false;
@@ -630,7 +636,7 @@ namespace CompanionAI_v3.Planning.Plans
                     if (!CombatAPI.IsAbilityAvailable(ability, out unavailReasons))
                         break;
 
-                    float apCost = ability.CalculateActionPointCost();
+                    float apCost = CombatAPI.GetAbilityAPCost(ability);
                     if (remainingAP < apCost) break;
 
                     var timing = AbilityDatabase.GetTiming(ability);
@@ -694,6 +700,10 @@ namespace CompanionAI_v3.Planning.Plans
                 if (specialAction != null)
                     actions.Add(specialAction);
             }
+
+            // Markers, positional buffs, stratagems and debuffs must leave AP for the Phase 5 attack
+            if (!didPlanAttack)
+                lastEnemyAttackReserve = HideAttackAP(situation, ref remainingAP, 0f);
 
             // Phase 4.6: 마킹
             // ★ v3.9.50: Phase 5와 동일한 타겟 선택 로직 (BestTarget ≠ 실제 공격 대상 불일치 수정)
@@ -1138,7 +1148,7 @@ namespace CompanionAI_v3.Planning.Plans
                         if (budget.PostMoveReserved > 0 && situation.NearestEnemy != null
                             && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
                         {
-                            UnityEngine.Vector3? moveDestination = moveOrGapCloser.Target?.Point;
+                            UnityEngine.Vector3? moveDestination = moveOrGapCloser.MoveDestination ?? moveOrGapCloser.Target?.Point;
                             var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);
                             if (postMoveAttack != null)
                             {

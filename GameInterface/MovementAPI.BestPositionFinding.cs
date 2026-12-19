@@ -306,7 +306,7 @@ namespace CompanionAI_v3.GameInterface
                     //   현실: 한 턴 1발/1타겟, 실제 마무리 1-2 명만 가능 → 신호 과대 (다른 축 묻힘)
                     //   해결: top-N(killProbs).Sum() 만 가산. N = floor(currentAP / attackAPCost), 최소 1
                     float currentAP = CombatAPI.GetCurrentAP(unit);
-                    float attackAPCost = Math.Max(0.5f, primaryAttack.CalculateActionPointCost());
+                    float attackAPCost = Math.Max(0.5f, CombatAPI.GetAbilityAPCost(primaryAttack));
                     int maxKillsThisTurn = Math.Max(1, (int)Math.Floor(currentAP / attackAPCost));
 
                     var killProbs = new List<float>(8);

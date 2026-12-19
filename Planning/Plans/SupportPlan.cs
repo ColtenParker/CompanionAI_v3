@@ -145,21 +145,36 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // Phase 2.9: Navigator opening (Point of Curiosity → Lidless Stare) before buffs spend its AP
-            if (actions.Count == 0)
+            // Phase 2.9: Navigator opening (Point of Curiosity → Lidless Stare) before buffs spend its AP.
+            // A step-in move waits until the buffs below are planned: they are cast from here, where allies
+            // are still in range, with the Stare's AP held back; the replan after the move casts the Stare.
+            List<PlannedAction> navigatorStepIn = null;
+            float navigatorReserveAP = 0f;
+            if (!CollectionHelper.Any(actions, a => a.Type == ActionType.Move))
             {
-                var opening = Planners.NavigatorComboPlanner.PlanOpening(situation, turnState, ref remainingAP);
-                if (opening != null)
+                var opening = Planners.NavigatorComboPlanner.PlanOpening(situation, turnState, ref remainingAP, out float stepInReserve);
+                if (opening != null && stepInReserve > 0f)
+                {
+                    navigatorStepIn = opening;
+                    navigatorReserveAP = stepInReserve;
+                    remainingAP -= navigatorReserveAP;
+                }
+                else if (opening != null)
                 {
                     actions.AddRange(opening);
                     return CreatePlanWithSnapshot(actions, TurnPriority.DirectAttack, "Support Navigator opening", situation);
                 }
             }
 
+            // Buffs, markers and stratagems may only spend what an attack leaves over (the step-in holds its own AP)
+            float attackReserve = navigatorStepIn == null
+                ? HideAttackAP(situation, ref remainingAP, budget.PostMoveReserved) : 0f;
+
             // Phase 3: 선제적 자기 버프
             if (!situation.HasBuffedThisTurn && !situation.HasPerformedFirstAction)
             {
-                var selfBuffAction = PlanBuffWithReservation(situation, ref remainingAP, budget.EffectiveReserved);
+                var selfBuffAction = PlanBuffWithReservation(situation, ref remainingAP,
+                    attackReserve > 0f ? budget.EffectiveReserved - budget.PostMoveReserved : budget.EffectiveReserved);
                 if (selfBuffAction != null)
                 {
                     actions.Add(selfBuffAction);
@@ -174,25 +189,7 @@ namespace CompanionAI_v3.Planning.Plans
             var plannedTurnGrantTargets = new HashSet<string>();  // ★ v3.8.16: 턴 부여 대상 추적
             var plannedBuffTargetPairs = new HashSet<string>();   // ★ v3.8.51: (buffGuid:targetId) 쌍
             var plannedAbilityUseCounts = new Dictionary<string, int>();  // ★ v3.14.2: 능력별 계획 횟수 (과다 계획 방지)
-            while (remainingAP >= 1f)
-            {
-                var allyBuffAction = PlanAllyBuff(situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
-                if (allyBuffAction == null) break;
-
-                // ★ v3.8.51: (버프, 타겟) 쌍 추적
-                string buffGuid = allyBuffAction.Ability?.Blueprint?.AssetGuid?.ToString();
-                var buffTarget = allyBuffAction.Target?.Entity as BaseUnitEntity;
-                string targetId = buffTarget?.UniqueId ?? buffTarget?.CharacterName ?? "unknown";
-                if (!string.IsNullOrEmpty(buffGuid))
-                {
-                    plannedBuffTargetPairs.Add($"{buffGuid}:{targetId}");
-                    // ★ v3.14.2: 능력별 계획 횟수 증가
-                    plannedAbilityUseCounts.TryGetValue(buffGuid, out int count);
-                    plannedAbilityUseCounts[buffGuid] = count + 1;
-                }
-
-                actions.Add(allyBuffAction);
-            }
+            PlanAllyBuffs(actions, situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
 
             // ★ v3.6.2: Phase 4.3 - AOE 버프 (아군 2명 이상 근처, 6타일 ≈ 8m)
             // ★ v3.18.6: Allies 사용 — AoE 트리거 카운트에 사역마 포함 (범위 효과 수혜 가능)
@@ -234,6 +231,13 @@ namespace CompanionAI_v3.Planning.Plans
             // ★ v3.36.0: Phase 4.75 — 나머지 0 AP 공격 버프 전부 사용
             PlanFreeAttackBuffs(actions, situation);
 
+            if (navigatorStepIn != null)
+            {
+                remainingAP += navigatorReserveAP;
+                actions.AddRange(navigatorStepIn);
+                return CreatePlanWithSnapshot(actions, TurnPriority.DirectAttack, "Support: buffs, then step in for Lidless Stare", situation);
+            }
+
             // Phase 5: 적 디버프
             // ★ v3.40.8: 면역 적에게 디버프 낭비 방지
             if (situation.NearestEnemy != null
@@ -245,6 +249,8 @@ namespace CompanionAI_v3.Planning.Plans
                     actions.Add(debuffAction);
                 }
             }
+
+            remainingAP += attackReserve;
 
             // ★ v3.5.37: Phase 5.5 - AOE 공격 기회 (모든 AoE 타입)
             // ★ v3.8.96: AvailableAoEAttacks 캐시 사용 + Unit-targeted AoE 추가
@@ -372,7 +378,9 @@ namespace CompanionAI_v3.Planning.Plans
             // 이동을 추가하지 않을 건데 RecalculateHittable만 실행되면 HittableEnemies가 잘못됨
             bool alreadyMoved = actions.Any(a => a.Type == ActionType.Move);
             TacticalEvaluation tacticalEval = null;
-            if (!alreadyMoved)
+            // Nothing to move for when no attack is affordable, or after a move that already brought a target in reach
+            if (!alreadyMoved && TacticalOptionEvaluator.CanAffordAttack(situation, remainingAP)
+                && !(situation.HasMovedThisTurn && situation.HasHittableEnemies))
             {
                 tacticalEval = EvaluateTacticalOptions(situation);
                 if (tacticalEval != null && tacticalEval.WasEvaluated)
@@ -384,8 +392,12 @@ namespace CompanionAI_v3.Planning.Plans
 
                     if (tacticalMoveAction != null)
                     {
+                        // Attacks here are checked from the current tile, so plan them after the move,
+                        // before fallback buffs can spend their AP
+                        tacticalMoveAction.ReplanAfter = true;
                         actions.Add(tacticalMoveAction);
                         Log.Planning.Info($"[Support] Phase 5.9: Tactical pre-attack move");
+                        return CreatePlanWithSnapshot(actions, TurnPriority.MoveAndAttack, "Support: move, then attack", situation);
                     }
                 }
             }
@@ -620,7 +632,7 @@ namespace CompanionAI_v3.Planning.Plans
                     if (budget.PostMoveReserved > 0 && situation.NearestEnemy != null
                         && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
                     {
-                        UnityEngine.Vector3? moveDestination = moveOrGapCloser.Target?.Point;
+                        UnityEngine.Vector3? moveDestination = moveOrGapCloser.MoveDestination ?? moveOrGapCloser.Target?.Point;
                         var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);
                         if (postMoveAttack != null)
                         {
@@ -649,6 +661,13 @@ namespace CompanionAI_v3.Planning.Plans
             {
                 var postAttackActions = PlanPostAttackActions(situation, ref remainingAP, skipMove: hasMoveInPlan);
                 actions.AddRange(postAttackActions);
+            }
+
+            // No attack came of the AP held back for one: give it to the party after all
+            if (attackReserve > 0f && !didPlanAttack && remainingAP >= 1f
+                && !CollectionHelper.Any(actions, a => a.Type == ActionType.Move))
+            {
+                PlanAllyBuffs(actions, situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
             }
 
             // ★ v3.1.24: Phase 10 - 최종 AP 활용 (모든 시도 실패 후)
@@ -710,6 +729,32 @@ namespace CompanionAI_v3.Planning.Plans
 
         #region Support-Specific Methods
 
+        /// <summary>Ally buffs until the AP or the useful (buff, target) pairs run out.</summary>
+        private void PlanAllyBuffs(List<PlannedAction> actions, Situation situation, ref float remainingAP,
+            HashSet<string> keystoneOnlyGuids, HashSet<string> plannedTurnGrantTargets,
+            HashSet<string> plannedBuffTargetPairs, Dictionary<string, int> plannedAbilityUseCounts)
+        {
+            while (remainingAP >= 1f)
+            {
+                var allyBuffAction = PlanAllyBuff(situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
+                if (allyBuffAction == null) break;
+
+                // ★ v3.8.51: (버프, 타겟) 쌍 추적
+                string buffGuid = allyBuffAction.Ability?.Blueprint?.AssetGuid?.ToString();
+                var buffTarget = allyBuffAction.Target?.Entity as BaseUnitEntity;
+                string targetId = buffTarget?.UniqueId ?? buffTarget?.CharacterName ?? "unknown";
+                if (!string.IsNullOrEmpty(buffGuid))
+                {
+                    plannedBuffTargetPairs.Add($"{buffGuid}:{targetId}");
+                    // ★ v3.14.2: 능력별 계획 횟수 증가
+                    plannedAbilityUseCounts.TryGetValue(buffGuid, out int count);
+                    plannedAbilityUseCounts[buffGuid] = count + 1;
+                }
+
+                actions.Add(allyBuffAction);
+            }
+        }
+
         // ★ v3.42.0: PlanAllyHeal, PlanMoveToHeal → HealPlanner로 이동 (전 역할 공용화)
         // SupportPlan에서 HealPlanner.PlanAllyHeal(), HealPlanner.PlanMoveToHeal() 직접 호출
 
@@ -725,7 +770,7 @@ namespace CompanionAI_v3.Planning.Plans
             HashSet<string> excludeTargetIds = null, HashSet<string> excludeAbilityGuids = null)
         {
             var rangedAttacks = situation.AvailableAttacks
-                .Where(a => !a.IsMelee)
+                .Where(a => !a.IsMelee || !situation.PrefersRanged)
                 .Where(a => !AbilityDatabase.IsDangerousAoE(a))
                 .Where(a => !IsAbilityExcluded(a, excludeAbilityGuids))
                 .OrderBy(a => CombatAPI.GetAbilityAPCost(a))
