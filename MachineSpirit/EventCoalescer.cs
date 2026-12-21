@@ -1,5 +1,5 @@
 // MachineSpirit/EventCoalescer.cs
-// ★ v3.68.0: Merge simultaneous events into single LLM call
+// Merge simultaneous events into single LLM call
 using System.Collections.Generic;
 using UnityEngine;
 

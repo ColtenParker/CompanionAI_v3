@@ -1,5 +1,5 @@
 // MachineSpirit/GameKnowledge.cs
-// ★ v3.68.0: Blueprint-based game knowledge for Machine Spirit context
+// Blueprint-based game knowledge for Machine Spirit context
 using System;
 using System.Collections.Generic;
 using System.Text;

@@ -1,5 +1,5 @@
 // MachineSpirit/LLMClient.cs
-// ★ v3.58.0: Ollama native API streaming + sampling parameters
+// Ollama native API streaming + sampling parameters
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -95,19 +95,13 @@ namespace CompanionAI_v3.MachineSpirit
         /// 12B models: 8192 (balanced)
         /// 27B+ models: 16384 (maximum context for deep reasoning)
         /// </summary>
-        /// <summary>소형/중형 경계 (십억 파라미터). 미만이면 0(소형).</summary>
         private const float SIZE_CLASS_SMALL_MAX_B = 6f;
-        /// <summary>중형/대형 경계 (십억 파라미터). 이상이면 2(대형).</summary>
         private const float SIZE_CLASS_LARGE_MIN_B = 20f;
 
         /// <summary>
         /// Classify model into size tier: 0=small(~1-4B), 1=mid(~7-14B), 2=large(~20B+).
-        /// 태그에서 파라미터 수를 파싱해 판정한다 (<see cref="ParseParamBillions"/>).
+        /// <see cref="ParseParamBillions"/>
         ///
-        /// 이전 구현은 부분 문자열 포함(`m.Contains("4b")` 등)이라 신형 태그에서 깨졌다:
-        ///   gemma4:31b   → "1b" 에 걸려 소형 판정 → 31B 모델에 4096 컨텍스트
-        ///   qwen3.5:0.8b → "8b" 에 걸려 중형 판정
-        ///   gemma4:26b · gemma4:e2b · qwen3.5:2b · qwen3.5:35b · qwen3.5:122b → 어디에도 안 걸려 중형 폴백
         /// </summary>
         public static int GetModelSizeClass(string model)
         {
@@ -122,19 +116,13 @@ namespace CompanionAI_v3.MachineSpirit
                 return 1;
             }
 
-            // 이름에 크기가 없는 모델 — 알려진 것만 수동 매핑
             if (m.Contains("mistral-nemo") || m.Contains("nemomix")) return 1;  // 12B
 
             return 1; // Default: mid-range
         }
 
         /// <summary>
-        /// 모델 태그에서 파라미터 수(십억 단위)를 뽑는다. 없으면 0.
         ///
-        /// `숫자+b`(십억) 또는 `숫자+m`(백만) 중 **가장 앞의 것**을 취한다.
-        /// 앞의 것인 이유: MoE 표기 `gemma4:26b-a4b` 는 총 26B / 활성 4B 이고, 메모리를 결정하는 건 총량이다.
-        /// 양자화·포맷 접미사(`-it-q4_K_M`, `-mlx-bf16`, `:q4-k-m`)의 숫자는 크기 표기 뒤에 오므로 영향이 없고,
-        /// 계열 번호(`qwen3.5:`, `gemma4:`, `llama-3.3-`)는 뒤에 b/m 이 붙지 않아 자연히 걸러진다.
         /// </summary>
         private static float ParseParamBillions(string m)
         {
@@ -145,12 +133,11 @@ namespace CompanionAI_v3.MachineSpirit
                 int start = i;
                 int j = i;
                 while (j < m.Length && (char.IsDigit(m[j]) || m[j] == '.')) j++;
-                if (j >= m.Length) break;  // 숫자로 끝남 = 단위 없음
+                if (j >= m.Length) break;
 
                 char unit = m[j];
                 if (unit != 'b' && unit != 'm') { i = j; continue; }
 
-                // 단위 뒤에 숫자가 이어지면 크기 표기가 아니다 (방어적)
                 if (j + 1 < m.Length && char.IsDigit(m[j + 1])) { i = j; continue; }
 
                 if (!float.TryParse(m.Substring(start, j - start), NumberStyles.Float,
@@ -175,7 +162,7 @@ namespace CompanionAI_v3.MachineSpirit
             }
         }
 
-        // ★ v3.71.0: Model family detection for per-family sampling profiles
+        // Model family detection for per-family sampling profiles
         internal enum ModelFamily { Gemma, Mistral, Qwen3, Qwen2, Other }
 
         internal static ModelFamily DetectFamily(string model)
@@ -189,10 +176,6 @@ namespace CompanionAI_v3.MachineSpirit
             return ModelFamily.Other;
         }
 
-        /// <summary>
-        /// ★ thinking 지원 모델 감지 — think:false 로 끄지 않으면 reasoning 에 토큰을 다 써서 content 가
-        /// 비거나 지연됨(gemma4-e4b-rp 무응답 사례 — 8초 thinking, content 빔). Qwen3 + gemma4(thinking 변형) 포함.
-        /// </summary>
         internal static bool IsThinkingModel(string model)
         {
             if (string.IsNullOrEmpty(model)) return false;
@@ -210,7 +193,7 @@ namespace CompanionAI_v3.MachineSpirit
             int numCtx = GetOllamaContextSize(model);
             var family = DetectFamily(model);
 
-            // ★ v3.71.0: Research-backed optimal parameters per family
+            // Research-backed optimal parameters per family
             // Sources: Google official (Gemma), community RP benchmarks (Mistral/NemoMix),
             //          Qwen official docs, Ollama GitHub issues (#9871, #14493, #10159)
             switch (family)
@@ -238,7 +221,7 @@ namespace CompanionAI_v3.MachineSpirit
                         ["repeat_last_n"] = 128,
                         ["num_ctx"] = numCtx,
                         ["num_predict"] = config.MaxTokens,
-                        // ★ v3.74.0: Stop sequences to prevent RP-tuned models from narrating
+                        // Stop sequences to prevent RP-tuned models from narrating
                         ["stop"] = new JArray(
                             "\n**",            // Bold character name format
                             "\nLord Captain:", // Writing as player
@@ -268,7 +251,7 @@ namespace CompanionAI_v3.MachineSpirit
                         ["repeat_last_n"] = 128,
                         ["num_ctx"] = numCtx,
                         ["num_predict"] = config.MaxTokens,
-                        // ★ v3.74.0: Stop sequences to prevent RP-tuned models from narrating
+                        // Stop sequences to prevent RP-tuned models from narrating
                         ["stop"] = new JArray(
                             "\n**",            // Bold character name format
                             "\nLord Captain:", // Writing as player
@@ -297,7 +280,7 @@ namespace CompanionAI_v3.MachineSpirit
             }
             _isRequesting = true;
 
-            // ★ v3.71.0: Per-family sampling profiles
+            // Per-family sampling profiles
             var requestBody = new JObject
             {
                 ["model"] = config.Model,
@@ -307,7 +290,6 @@ namespace CompanionAI_v3.MachineSpirit
                 ["options"] = BuildSamplingOptions(config, config.Model)
             };
 
-            // thinking 모델은 think:false 필수 — 안 끄면 reasoning 에 토큰 소진→content 빔(무응답). gemma4 포함.
             if (IsThinkingModel(config.Model))
                 requestBody["think"] = false;
 
@@ -328,7 +310,7 @@ namespace CompanionAI_v3.MachineSpirit
 
             var op = request.SendWebRequest();
 
-            // ★ v3.71.0: Qwen3 <think> block filtering (defensive — even with think:false)
+            // Qwen3 <think> block filtering (defensive — even with think:false)
             bool filterThink = DetectFamily(config.Model) == ModelFamily.Qwen3;
             bool inThinkBlock = false;
             string thinkBuffer = "";
@@ -373,7 +355,7 @@ namespace CompanionAI_v3.MachineSpirit
         }
 
         /// <summary>
-        /// ★ v3.71.0: Filter out Qwen3 &lt;think&gt;...&lt;/think&gt; blocks from streaming tokens.
+        /// Filter out Qwen3 &lt;think&gt;...&lt;/think&gt; blocks from streaming tokens.
         /// Handles partial tags across chunk boundaries.
         /// </summary>
         private static string FilterThinkTokens(string text, ref bool inBlock, ref string buffer)
@@ -388,7 +370,7 @@ namespace CompanionAI_v3.MachineSpirit
                 {
                     inBlock = false;
                     string result = buffer.Substring(closeIdx + 8); // after </think>
-                    buffer = "";  // 버퍼를 비워야 다음 청크에서 이 잔여분이 재방출(중복)되지 않음 (same-chunk 분기와 동일)
+                    buffer = "";
                     return result.Length > 0 ? result : null;
                 }
                 // Still inside — might have partial </think> at end, keep buffering
@@ -446,14 +428,13 @@ namespace CompanionAI_v3.MachineSpirit
         }
 
         /// <summary>
-        /// ★ v3.74.0: Strip narration patterns from RP-tuned model output.
+        /// Strip narration patterns from RP-tuned model output.
         /// Called on accumulated response text, not individual tokens.
         /// </summary>
         internal static string StripNarration(string text)
         {
             if (string.IsNullOrEmpty(text)) return text;
 
-            // ★ 모델이 응답을 {"response":"..."} JSON 으로 감싸는 습성 방어 — 안쪽 텍스트만 추출 (잘린 JSON 포함).
             text = UnwrapJsonResponse(text);
             if (string.IsNullOrEmpty(text)) return text;
 
@@ -480,17 +461,12 @@ namespace CompanionAI_v3.MachineSpirit
             return sb.ToString().Trim();
         }
 
-        /// <summary>
-        /// 모델이 응답을 {"response":"..."} (또는 content/message/text/reply) JSON 으로 감쌀 때 안쪽 텍스트만 추출.
-        /// 프롬프트 규칙으로 1차 차단하되, 모델이 무시할 경우의 안전망. 스트리밍 중 잘린 JSON 도 관대 처리.
-        /// </summary>
         internal static string UnwrapJsonResponse(string text)
         {
             if (string.IsNullOrEmpty(text)) return text;
             string t = text.TrimStart();
-            if (t.Length == 0 || t[0] != '{') return text;  // JSON 봉투 아님 — 그대로
+            if (t.Length == 0 || t[0] != '{') return text;
 
-            // 1) 정상 JSON 파싱 시도
             try
             {
                 var obj = Newtonsoft.Json.Linq.JObject.Parse(t);
@@ -498,9 +474,8 @@ namespace CompanionAI_v3.MachineSpirit
                 if (field != null && field.Type == Newtonsoft.Json.Linq.JTokenType.String)
                     return field.ToString();
             }
-            catch { /* 잘리거나 malformed — 아래 lenient 추출로 폴백 */ }
+            catch { }
 
-            // 2) lenient: "response":"..." 안쪽만 추출 (스트리밍 중간 끊김 대응)
             var m = System.Text.RegularExpressions.Regex.Match(t, "\"(?:response|content|message|text|reply)\"\\s*:\\s*\"");
             if (!m.Success) return text;
             string inner = t.Substring(m.Index + m.Length).TrimEnd();
@@ -628,7 +603,6 @@ namespace CompanionAI_v3.MachineSpirit
                     }
                 };
 
-                // thinking 모델 think:false (gemma4 등 포함 — content 빔 방지)
                 if (IsThinkingModel(config.Model))
                     requestBody["think"] = false;
             }

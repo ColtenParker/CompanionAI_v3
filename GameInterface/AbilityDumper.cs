@@ -12,18 +12,10 @@ using CompanionAI_v3.Logging;
 
 namespace CompanionAI_v3.GameInterface
 {
-    /// <summary>
-    /// v3.7.00: Blueprint/GUID 추출 유틸리티
-    /// Pet 능력 BlueprintName과 GUID를 파일로 덤프
-    /// </summary>
     public static class AbilityDumper
     {
         private static string DumpFilePath => Path.Combine(Main.ModPath, "PetAbilities_Dump.txt");
 
-        /// <summary>
-        /// Pet 유닛의 모든 능력 덤프 (핵심 기능)
-        /// BlueprintName과 GUID만 추출
-        /// </summary>
         public static void DumpPetAbilities()
         {
             try
@@ -48,7 +40,6 @@ namespace CompanionAI_v3.GameInterface
 
                 int petCount = 0;
 
-                // Pet 유닛만 찾기
                 foreach (var unit in party)
                 {
                     if (unit == null || !unit.IsPet) continue;
@@ -63,14 +54,12 @@ namespace CompanionAI_v3.GameInterface
                     sb.AppendLine($"  Master: {unit.Master?.CharacterName ?? "None"}");
                     sb.AppendLine();
 
-                    // Pet의 모든 능력 덤프
                     DumpUnitAbilitiesSimple(sb, unit, "  ");
                 }
 
-                // Master의 사역마 관련 능력 덤프
                 sb.AppendLine();
                 sb.AppendLine("============================================================");
-                sb.AppendLine("MASTER -> PET ABILITIES (Relocate, Keystone 등)");
+                sb.AppendLine("MASTER -> PET ABILITIES (Relocate, Keystone, etc.)");
                 sb.AppendLine("============================================================");
                 sb.AppendLine();
 
@@ -86,7 +75,6 @@ namespace CompanionAI_v3.GameInterface
                     sb.AppendLine($"  Pet: {petOwner.PetUnit.CharacterName} ({petOwner.PetType})");
                     sb.AppendLine();
 
-                    // Master의 Pet 관련 능력만 필터
                     DumpMasterPetAbilities(sb, unit, "  ");
                 }
 
@@ -105,13 +93,8 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// 유닛의 능력을 간단한 형식으로 덤프
-        /// 필터링 없이 모든 능력 표시 (RawFacts 직접 접근)
-        /// </summary>
         private static void DumpUnitAbilitiesSimple(StringBuilder sb, BaseUnitEntity unit, string indent)
         {
-            // 필터링 없이 모든 능력을 직접 접근
             var rawAbilities = unit?.Abilities?.RawFacts;
             if (rawAbilities == null || rawAbilities.Count == 0)
             {
@@ -139,14 +122,8 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// Master의 Pet 관련 능력 덤프
-        /// BlueprintName 접두사로 필터 (MastiffPet_, EaglePet_, RavenPet_, ServoskullPet_)
-        /// RawFacts 직접 접근 (필터링 없음)
-        /// </summary>
         private static void DumpMasterPetAbilities(StringBuilder sb, BaseUnitEntity master, string indent)
         {
-            // 필터링 없이 모든 능력을 직접 접근
             var rawAbilities = master?.Abilities?.RawFacts;
             if (rawAbilities == null || rawAbilities.Count == 0)
             {
@@ -154,7 +131,6 @@ namespace CompanionAI_v3.GameInterface
                 return;
             }
 
-            // Pet 관련 접두사 필터 (BlueprintName이 이것으로 시작하면)
             var petPrefixes = new[] {
                 "MastiffPet_",
                 "EaglePet_",
@@ -198,9 +174,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// 전체 파티의 모든 능력 덤프 (상세 버전)
-        /// </summary>
         public static void DumpAllPartyAbilities()
         {
             try
@@ -289,9 +262,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// BlueprintName으로 검색하여 GUID 찾기
-        /// </summary>
         public static void SearchAbilityByName(string searchTerm)
         {
             try

@@ -1,5 +1,5 @@
 // MachineSpirit/Knowledge/KnowledgeEntry.cs
-// ★ v3.70.0: Data structure for RAG knowledge index
+// Data structure for RAG knowledge index
 namespace CompanionAI_v3.MachineSpirit.Knowledge
 {
     /// <summary>

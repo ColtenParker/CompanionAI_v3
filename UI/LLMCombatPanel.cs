@@ -3,11 +3,6 @@ using CompanionAI_v3.Settings;
 
 namespace CompanionAI_v3.UI
 {
-    /// <summary>
-    /// ★ v3.76.0: LLM Combat AI 전용 패널 — 전투 중 화면 오른쪽 고정 표시.
-    /// Advisor 분석 → Judge 평가 → 결과 표시의 3단계 페이즈를 시각화.
-    /// DecisionOverlayBehaviour.OnGUI()에서 매 프레임 호출.
-    /// </summary>
     public static class LLMCombatPanel
     {
         // ═══════════════════════════════════════════════════════════
@@ -17,12 +12,12 @@ namespace CompanionAI_v3.UI
         private static string _roleName;
         private static string _phase;          // "Analyzing", "Evaluating", "Complete"
         private static string _strategyType;   // "AI", "AI Blended", "Script"
-        private static string _cmdNarration;   // Commander 내레이션 (팀 전략)
-        private static string _judgeNarration; // Judge 내레이션 (유닛 행동)
+        private static string _cmdNarration;
+        private static string _judgeNarration;
         private static float _responseTime;
         private static float _showTime;        // Time.unscaledTime when shown
         private static bool _visible;
-        private static int _candidateCount;    // Judge 평가 중인 후보 수
+        private static int _candidateCount;
 
         // ═══════════════════════════════════════════════════════════
         // Cached styles + background texture
@@ -43,10 +38,8 @@ namespace CompanionAI_v3.UI
         private const float FADE_DURATION = 1.5f;
 
         // ═══════════════════════════════════════════════════════════
-        // Public API — TurnOrchestrator에서 호출
         // ═══════════════════════════════════════════════════════════
 
-        /// <summary>Advisor 시작 시 호출 — "Analyzing..." 표시.</summary>
         public static void ShowAnalyzing(string unitName, string roleName)
         {
             _unitName = unitName ?? "Unit";
@@ -61,7 +54,6 @@ namespace CompanionAI_v3.UI
             _visible = true;
         }
 
-        /// <summary>Judge 시작 시 호출 — "Evaluating N plans..." 표시.</summary>
         public static void ShowEvaluating(string unitName, int candidateCount)
         {
             _unitName = unitName ?? _unitName ?? "Unit";
@@ -73,15 +65,6 @@ namespace CompanionAI_v3.UI
             _visible = true;
         }
 
-        /// <summary>
-        /// Judge 완료 시 호출 — 최종 결과 표시.
-        /// </summary>
-        /// <param name="unitName">캐릭터 이름</param>
-        /// <param name="roleName">역할 이름 (Tank, DPS 등)</param>
-        /// <param name="strategyType">아키타입 태그 (Aggressive, Support Allies 등)</param>
-        /// <param name="planLabel">선택된 플랜 라벨 (예: "Plan B")</param>
-        /// <param name="planSummary">PlanSummarizer 출력 (미사용 — 로그에만 기록)</param>
-        /// <param name="responseTime">총 응답 시간 (초)</param>
         public static void ShowResult(string unitName, string roleName,
             string strategyType, string planLabel, string planSummary, float responseTime,
             string judgeNarration = null)
@@ -94,22 +77,18 @@ namespace CompanionAI_v3.UI
             _showTime = Time.unscaledTime;
             _visible = true;
 
-            // Commander narration (팀 전략)
             var cmd = CompanionAI_v3.Core.TeamBlackboard.Instance?.CommanderDirective;
             _cmdNarration = (cmd != null && !string.IsNullOrEmpty(cmd.Narration))
                 ? cmd.Narration : null;
 
-            // Judge narration (유닛 행동)
             _judgeNarration = !string.IsNullOrEmpty(judgeNarration) ? judgeNarration : null;
         }
 
-        /// <summary>패널 숨기기 (턴 종료 시 등).</summary>
         public static void Hide()
         {
             _visible = false;
         }
 
-        /// <summary>전투 종료 시 완전 정리.</summary>
         public static void Reset()
         {
             _visible = false;
@@ -121,7 +100,6 @@ namespace CompanionAI_v3.UI
         }
 
         // ═══════════════════════════════════════════════════════════
-        // IMGUI Rendering — DecisionOverlayBehaviour.OnGUI()에서 호출
         // ═══════════════════════════════════════════════════════════
 
         public static void DrawGUI()
@@ -130,7 +108,6 @@ namespace CompanionAI_v3.UI
             if (!Main.Enabled) return;
             if (Main.Settings?.ShowLLMOverlay != true) return;
 
-            // Auto-hide timer (Complete 상태에서만)
             float elapsed = Time.unscaledTime - _showTime;
             if (_phase == "Complete" && elapsed >= AUTO_HIDE_SECONDS)
             {
@@ -138,7 +115,6 @@ namespace CompanionAI_v3.UI
                 return;
             }
 
-            // Fade-out alpha (Complete 상태에서 마지막 FADE_DURATION 초)
             float alpha = 1f;
             if (_phase == "Complete")
             {
@@ -238,7 +214,6 @@ namespace CompanionAI_v3.UI
                 _headerStyle.normal.textColor = stratColor;
                 GUILayout.Label("\u25B6 " + EscapeRichText(_strategyType), _headerStyle); // ▶ prefix
 
-                // Commander narration (팀 전략)
                 if (!string.IsNullOrEmpty(_cmdNarration))
                 {
                     GUILayout.Space(spacing);
@@ -247,7 +222,6 @@ namespace CompanionAI_v3.UI
                     GUILayout.Label("\u2694 " + EscapeRichText(_cmdNarration), _bodyStyle); // ⚔ prefix
                 }
 
-                // Judge narration (유닛 행동)
                 if (!string.IsNullOrEmpty(_judgeNarration))
                 {
                     GUILayout.Space(spacing);
@@ -274,7 +248,6 @@ namespace CompanionAI_v3.UI
         /// <summary>Animated dots for "Analyzing...", "Evaluating..." states.</summary>
         private static void DrawAnimatedDots(string text, float alpha)
         {
-            // 0.5초마다 점 1~3개 반복
             int dotCount = (int)(Time.unscaledTime * 2f) % 3 + 1;
             string dots = new string('.', dotCount);
             GUILayout.Label(text + dots, _bodyStyle);
@@ -307,7 +280,6 @@ namespace CompanionAI_v3.UI
             return new Color(0.8f, 0.8f, 0.8f, alpha);         // #CCC Gray
         }
 
-        /// <summary>Style 초기화 (스케일 변경 시 재생성).</summary>
         private static void InitStyles(float scale)
         {
             if (_stylesInit && _titleStyle != null && Mathf.Abs(_lastScale - scale) < 0.01f)

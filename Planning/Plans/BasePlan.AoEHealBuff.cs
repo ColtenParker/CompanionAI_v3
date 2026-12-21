@@ -12,30 +12,21 @@ namespace CompanionAI_v3.Planning.Plans
     {
         #region AOE Heal/Buff (v3.1.17)
 
-        /// <summary>
-        /// ★ v3.1.17: AOE 힐 계획 - 다수 부상 아군 힐
-        /// </summary>
         protected PlannedAction PlanAoEHeal(Situation situation, ref float remainingAP)
         {
-            // ★ v3.8.78: LINQ → CollectionHelper (0 할당)
-            // Point 타겟 힐 능력 찾기
             CollectionHelper.FillWhere(situation.AvailableHeals, _tempAbilities,
                 a => CombatAPI.IsPointTargetAbility(a));
 
             if (_tempAbilities.Count == 0) return null;
 
-            // ★ v3.18.6: Allies 사용 — AoE 힐은 범위 내 모든 유닛에 영향, 사역마 포함
             CollectionHelper.FillWhere(situation.Allies, _tempUnits,
                 a => a.IsConscious && CombatCache.GetHPPercent(a) < 80f);
 
-            // 캐스터도 부상이면 추가
             if (CombatCache.GetHPPercent(situation.Unit) < 80f)
                 _tempUnits.Add(situation.Unit);
 
-            if (_tempUnits.Count < 2) return null;  // AOE 힐은 2명 이상 필요
+            if (_tempUnits.Count < 2) return null;
 
-            // ★ v3.12.2: ScoreHeal 기반 최적 AoE 힐 선택 (기존 first-available 대체)
-            // 대표 타겟: 가장 부상이 심한 아군 (ScoreHeal 기준점)
             BaseUnitEntity mostWounded = _tempUnits[0];
             float lowestHP = CombatCache.GetHPPercent(mostWounded);
             for (int u = 1; u < _tempUnits.Count; u++)
@@ -72,7 +63,7 @@ namespace CompanionAI_v3.Planning.Plans
                 }
 
                 float score = UtilityScorer.ScoreHeal(ability, mostWounded, situation);
-                score += candidatePosition.AlliesHit * 15f;  // AoE 보너스: 적중 아군 수
+                score += candidatePosition.AlliesHit * 15f;
 
                 if (score > bestScore)
                 {
@@ -96,24 +87,18 @@ namespace CompanionAI_v3.Planning.Plans
                 bestCost);
         }
 
-        /// <summary>
-        /// ★ v3.1.17: AOE 버프 계획 - 다수 아군 버프
-        /// </summary>
         protected PlannedAction PlanAoEBuff(Situation situation, ref float remainingAP)
         {
-            // ★ v3.8.78: LINQ → CollectionHelper (0 할당)
-            // Point 타겟 버프 능력 찾기 (힐, 도발 제외)
             CollectionHelper.FillWhere(situation.AvailableBuffs, _tempAbilities,
                 a => CombatAPI.IsPointTargetAbility(a) && !AbilityDatabase.IsTaunt(a) && !AbilityDatabase.IsHealing(a));
 
             if (_tempAbilities.Count == 0) return null;
 
-            // ★ v3.18.6: Allies 사용 — AoE 버프는 범위 내 모든 유닛에 영향, 사역마 포함
             CollectionHelper.FillWhere(situation.Allies, _tempUnits,
                 a => a.IsConscious);
             _tempUnits.Add(situation.Unit);
 
-            if (_tempUnits.Count < 2) return null;  // AOE 버프는 2명 이상 필요
+            if (_tempUnits.Count < 2) return null;
 
             for (int i = 0; i < _tempAbilities.Count; i++)
             {
@@ -121,7 +106,6 @@ namespace CompanionAI_v3.Planning.Plans
                 float cost = CombatAPI.GetAbilityAPCost(ability);
                 if (cost > remainingAP) continue;
 
-                // ★ v3.8.58: 이미 활성화된 버프 스킵 (캐시된 매핑 사용)
                 if (AllyStateCache.HasBuff(situation.Unit, ability)) continue;
 
                 var bestPosition = AoESafetyChecker.FindBestAllyAoEPosition(

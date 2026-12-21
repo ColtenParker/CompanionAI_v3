@@ -1,5 +1,5 @@
 // MachineSpirit/ContextBuilder.cs
-// ★ v3.58.0: Gemma system→user prompt embedding, conversation summary support
+// Gemma system→user prompt embedding, conversation summary support
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,7 +19,7 @@ namespace CompanionAI_v3.MachineSpirit
     public static class ContextBuilder
     {
         // ── Modular system prompt components ──
-        // ★ v3.60.0: Restructured into INTRO / SETTING / PERSONALITY / RULES
+        // Restructured into INTRO / SETTING / PERSONALITY / RULES
         // for multi-personality support. English is the reference; others are faithful translations.
 
         // ── INTRO: Character identity (shared across all personalities) ──
@@ -496,7 +496,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 var party = Game.Instance?.Player?.PartyAndPets;
                 if (party == null || party.Count == 0) return null;
 
-                // ★ Identify the Lord Captain (main character)
+                // Identify the Lord Captain (main character)
                 BaseUnitEntity mainChar = null;
                 try { mainChar = Game.Instance?.Player?.MainCharacterEntity; } catch { /* ignore */ }
 
@@ -504,7 +504,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 sb.AppendLine("== ALLIES (YOUR PARTY) ==");
                 sb.AppendLine("[CREW ROSTER — Current Party]");
 
-                // ★ v3.64.0: Party health summary
+                // Party health summary
                 float totalHpPct = 0f;
                 int memberCount = 0;
                 bool anyWounded = false;
@@ -537,7 +537,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                         continue;
                     }
 
-                    // ★ Mark the Lord Captain (the player character)
+                    // Mark the Lord Captain (the player character)
                     bool isLordCaptain = mainChar != null && unit == mainChar;
 
                     // Archetype (Officer, Psyker, etc.)
@@ -566,7 +566,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
                     string role = isLordCaptain ? "LORD CAPTAIN (the player)" : archetype;
 
-                    // ★ v3.64.0: Equipment + buffs
+                    // Equipment + buffs
                     string equipment = GetUnitEquipment(unit);
                     string buffs = GetUnitBuffs(unit);
 
@@ -577,7 +577,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     if (!string.IsNullOrEmpty(buffs))
                         sb.AppendLine($"  Buffs: {buffs}");
 
-                    // ★ v3.64.0: Stats summary (exploration only, saves tokens in combat)
+                    // Stats summary (exploration only, saves tokens in combat)
                     if (!inCombat && !unit.IsPet)
                     {
                         string stats = GetUnitStats(unit);
@@ -595,7 +595,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.72.0: Slim party context for small models — names + HP% only,
+        /// Slim party context for small models — names + HP% only,
         /// skips equipment, buffs, and stats to save ~300 tokens.
         /// </summary>
         private static string BuildPartyContextSlim()
@@ -646,7 +646,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
         /// <summary>
         /// Build hostile forces context during active combat.
-        /// ★ v3.64.0: Enhanced with round, momentum, engagement alerts, kill log.
+        /// Enhanced with round, momentum, engagement alerts, kill log.
         /// </summary>
         private static string BuildCombatContext()
         {
@@ -659,7 +659,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 sb.AppendLine("== ENEMIES (HOSTILE) ==");
                 sb.AppendLine("[HOSTILE FORCES — Active Combat]");
 
-                // ★ v3.64.0: Combat round from GameEventCollector
+                // Combat round from GameEventCollector
                 int round = 0;
                 foreach (var evt in GameEventCollector.RecentEvents)
                 {
@@ -678,7 +678,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 float partyHpTotal = 0f, partyHpMax = 0f;
                 float enemyHpTotal = 0f, enemyHpMax = 0f;
 
-                // ★ v3.64.0: Track engagement status for party members
+                // Track engagement status for party members
                 var engagedParty = new List<string>();
 
                 foreach (var unit in allUnits)
@@ -749,7 +749,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     sb.AppendLine($"  ...and {enemyCount - listed} more");
                 sb.AppendLine($"Total hostiles: {enemyCount}");
 
-                // ★ v3.64.0: Battle momentum
+                // Battle momentum
                 if (partyHpMax > 0 && enemyHpMax > 0)
                 {
                     float partyPct = partyHpTotal / partyHpMax;
@@ -766,11 +766,11 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     sb.AppendLine($"[BATTLE MOMENTUM] {momentum} — Party {partyPct:P0} / Hostiles {enemyPct:P0}");
                 }
 
-                // ★ v3.64.0: Engagement alerts
+                // Engagement alerts
                 foreach (var e in engagedParty)
                     sb.AppendLine($"⚠ {e}");
 
-                // ★ v3.64.0: Kill log
+                // Kill log
                 var kills = GameEventCollector.KillCounts;
                 if (kills.Count > 0)
                 {
@@ -794,7 +794,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.64.0: Get equipped weapon names for context.
+        /// Get equipped weapon names for context.
         /// </summary>
         private static string GetUnitEquipment(BaseUnitEntity unit)
         {
@@ -819,7 +819,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.64.0: Get active buff names (max 4 to save tokens).
+        /// Get active buff names (max 4 to save tokens).
         /// </summary>
         private static string GetUnitBuffs(BaseUnitEntity unit)
         {
@@ -845,7 +845,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.64.0: Core Warhammer stats for exploration context.
+        /// Core Warhammer stats for exploration context.
         /// </summary>
         private static string GetUnitStats(BaseUnitEntity unit)
         {
@@ -861,7 +861,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.68.0: Build NPC dialogue transcript for conversation awareness.
+        /// Build NPC dialogue transcript for conversation awareness.
         /// Gives the LLM full context of the ongoing NPC dialogue scene.
         /// </summary>
         private static string BuildDialogueTranscript()
@@ -870,7 +870,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             if (dialogues.Count < 2) return null; // Need at least 2 lines for meaningful context
 
             var sb = new StringBuilder();
-            // ★ v3.74.0: Reframed as cogitator transcript — no quotes to prevent RP continuation
+            // Reframed as cogitator transcript — no quotes to prevent RP continuation
             sb.AppendLine("[ACTIVE DIALOGUE — COGITATOR TRANSCRIPT]");
             sb.AppendLine("(You are observing this conversation. Comment on the content, not the format.)");
 
@@ -886,7 +886,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.68.0: Build combat timeline — round-by-round summary of what happened.
+        /// Build combat timeline — round-by-round summary of what happened.
         /// Gives the LLM narrative flow of the battle, not just a snapshot.
         /// </summary>
         private static string BuildCombatTimeline()
@@ -969,7 +969,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.66.0: Extract opening phrases from recent assistant messages to prevent repetition.
+        /// Extract opening phrases from recent assistant messages to prevent repetition.
         /// Feeds the LLM explicit "don't repeat these" examples — most effective for small models.
         /// </summary>
         private static string BuildAntiRepetitionContext(List<ChatMessage> chatHistory)
@@ -995,7 +995,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     openings.Add(opening);
                 }
 
-                // ★ Extract last sentence for closing pattern tracking
+                // Extract last sentence for closing pattern tracking
                 if (endings.Count < 3)
                 {
                     string trimmed = text.TrimEnd();
@@ -1045,7 +1045,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.60.0: Get current area name for location awareness.
+        /// Get current area name for location awareness.
         /// </summary>
         private static string BuildAreaContext()
         {
@@ -1064,7 +1064,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.68.0: World state context — quests, economy, factions, conviction.
+        /// World state context — quests, economy, factions, conviction.
         /// Injected into every LLM call for persistent world awareness.
         /// </summary>
         private static string BuildWorldContext()
@@ -1160,33 +1160,21 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// 프롬프트의 <b>고정</b> 부분 — 페르소나와 규칙만.
         ///
-        /// Ollama 는 프리픽스가 바이트 단위로 동일할 때만 KV 캐시를 재사용한다. 이 문자열은
-        /// 사용자가 페르소나 설정을 바꾸지 않는 한 턴이 바뀌어도 동일하므로, 두 번째 턴부터
-        /// prefill 을 건너뛸 수 있다. 게임 상태처럼 매번 달라지는 값은 절대 여기 넣지 말 것
-        /// — 한 글자만 달라져도 그 뒤 전체가 재계산된다.
         /// </summary>
         private static string BuildStableContent() => GetSystemPrompt();
 
         /// <summary>
-        /// 프롬프트의 <b>가변</b> 부분 — 대화 요약 + SENSOR DATA + 반복 방지.
         ///
-        /// 파티 HP·지역·월드 상태·전투 상황은 게임이 진행되면 계속 바뀐다. 예전에는 이 내용이
-        /// system 메시지(= 캐시 프리픽스)에 들어가 있어 <b>턴마다 프롬프트 전체가 재처리</b>됐다.
-        /// 이제 가장 최근 user 턴에 붙는다 — 앞쪽이 고정되므로 캐시가 살아 있고,
-        /// 현재 상태가 사용자의 질문 바로 옆에 오므로 참조도 쉬워진다.
-        /// (전투 쪽 <c>LLMScorer</c> 는 원래부터 이 구조였다 — 시스템 메시지는 역할별 캐시,
-        ///  전장 상태는 user 메시지.)
         /// </summary>
         private static string BuildVolatileContent(string conversationSummary, MachineSpiritConfig config = null, List<ChatMessage> chatHistory = null)
         {
             var systemSb = new StringBuilder(256);
 
-            // ★ v3.72.0: Small model budget — skip heavy sections to stay within 4K context
+            // Small model budget — skip heavy sections to stay within 4K context
             bool isSmall = IsSmallModel(config);
 
-            // ★ Conversation summary (from background summarization)
+            // Conversation summary (from background summarization)
             if (!string.IsNullOrEmpty(conversationSummary))
             {
                 systemSb.AppendLine();
@@ -1195,7 +1183,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 systemSb.AppendLine(conversationSummary);
             }
 
-            // ★ v3.60.0: Current location
+            // Current location
             string areaContext = BuildAreaContext();
             bool hasSensorHeader = false;
 
@@ -1209,7 +1197,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
 
             // Party roster as sensor data
-            // ★ v3.72.0: Small models get slim party context (names + HP% only)
+            // Small models get slim party context (names + HP% only)
             string partyContext = isSmall ? BuildPartyContextSlim() : BuildPartyContext();
 
             if (!string.IsNullOrEmpty(partyContext))
@@ -1221,8 +1209,8 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 hasSensorHeader = true;
             }
 
-            // ★ v3.68.0: World state — quests, economy, factions
-            // ★ v3.72.0: Skip for small models (saves ~200 tokens)
+            // World state — quests, economy, factions
+            // Skip for small models (saves ~200 tokens)
             if (!isSmall)
             {
                 string worldContext = BuildWorldContext();
@@ -1239,7 +1227,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 }
             }
 
-            // ★ v3.68.0: Location intel — area + active quests from blueprints
+            // Location intel — area + active quests from blueprints
             try
             {
                 string locationIntel = GameKnowledge.BuildLocationIntel();
@@ -1248,7 +1236,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
             catch { }
 
-            // ★ v3.58.0: Enemy roster during active combat
+            // Enemy roster during active combat
             string combatContext = BuildCombatContext();
             if (!string.IsNullOrEmpty(combatContext))
             {
@@ -1262,7 +1250,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 systemSb.AppendLine(combatContext);
             }
 
-            // ★ v3.68.0: Tactical intel — enemy/weapon knowledge from blueprints
+            // Tactical intel — enemy/weapon knowledge from blueprints
             try
             {
                 string tacticalIntel = GameKnowledge.BuildTacticalIntel();
@@ -1271,7 +1259,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
             catch { }
 
-            // ★ v3.68.0: Combat timeline — narrative flow of the battle
+            // Combat timeline — narrative flow of the battle
             string combatTimeline = BuildCombatTimeline();
             if (!string.IsNullOrEmpty(combatTimeline))
             {
@@ -1285,8 +1273,8 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 systemSb.AppendLine(combatTimeline);
             }
 
-            // ★ v3.68.0: NPC dialogue transcript — full conversation context
-            // ★ v3.72.0: Only inject during active dialogue scenes to prevent context pollution
+            // NPC dialogue transcript — full conversation context
+            // Only inject during active dialogue scenes to prevent context pollution
             bool inDialogue = false;
             try { inDialogue = Kingmaker.Game.Instance?.DialogController?.Dialog != null; } catch { }
             if (inDialogue)
@@ -1316,15 +1304,15 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     systemSb.AppendLine("--- SENSOR DATA (read-only observations, do NOT copy or repeat these) ---");
                 }
                 systemSb.AppendLine("[Sensor log]");
-                // ★ v3.72.0: Small models get fewer events to stay within context budget
+                // Small models get fewer events to stay within context budget
                 int maxEvents = isSmall ? 10 : 30;
                 int start = events.Count > maxEvents ? events.Count - maxEvents : 0;
                 for (int i = start; i < events.Count; i++)
                     systemSb.AppendLine(events[i].ToString());
             }
 
-            // ★ v3.66.0: Anti-repetition — feed recent openings as "don't repeat these"
-            // ★ v3.72.0: Skip for small models (saves 200-300 tokens)
+            // Anti-repetition — feed recent openings as "don't repeat these"
+            // Skip for small models (saves 200-300 tokens)
             if (!isSmall && chatHistory != null && chatHistory.Count > 0)
             {
                 string antiRep = BuildAntiRepetitionContext(chatHistory);
@@ -1335,7 +1323,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 }
             }
 
-            // ★ v3.71.0: Mistral/NeMo anti-proxy reinforcement
+            // Mistral/NeMo anti-proxy reinforcement
             // NeMo models tend to generate text on behalf of the user or continue the user's turn
             if (config != null && LLMClient.DetectFamily(config.Model) == LLMClient.ModelFamily.Mistral)
             {
@@ -1348,7 +1336,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 systemSb.AppendLine("- When greeted, respond with a brief greeting in character. Do not ramble.");
             }
 
-            // ★ v3.71.0: Qwen3 thinking mode suppression + language matching
+            // Qwen3 thinking mode suppression + language matching
             if (config != null)
             {
                 var qFamily = LLMClient.DetectFamily(config.Model);
@@ -1368,7 +1356,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 }
             }
 
-            // ★ v3.74.0: Anti-narration anchor — placed near generation point for maximum effect
+            // Anti-narration anchor — placed near generation point for maximum effect
             systemSb.AppendLine();
             var antiNarFamily = config != null ? LLMClient.DetectFamily(config.Model) : LLMClient.ModelFamily.Other;
             if (antiNarFamily == LLMClient.ModelFamily.Mistral)
@@ -1376,8 +1364,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             else
                 systemSb.AppendLine("[REMINDER: Respond as Machine Spirit only. First person. No narration.]");
 
-            // 각 섹션이 앞에 빈 줄을 붙이므로 선두 개행이 남는다. system 안에 있을 때는
-            // 고정 프롬프트에 이어져 문제 없었지만, 이제 user 메시지 맨 앞이라 정리한다.
             return systemSb.ToString().TrimStart('\r', '\n');
         }
 
@@ -1392,7 +1378,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.71.0: Models that need system message injected into first user turn.
+        /// Models that need system message injected into first user turn.
         /// Gemma: ignores system role entirely — always needs workaround.
         /// Mistral/NeMo: only if model has no proper template (bare community upload).
         ///   If template was auto-fixed by OllamaSetup, standard system role works fine.
@@ -1414,7 +1400,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.64.0: Dynamic history window — smaller models get fewer messages to stay within context.
+        /// Dynamic history window — smaller models get fewer messages to stay within context.
         /// </summary>
         private static int GetHistoryWindow(MachineSpiritConfig config)
         {
@@ -1450,13 +1436,10 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         {
             var messages = new List<LLMClient.ChatMessage>();
 
-            // 프롬프트를 고정(페르소나·규칙)/가변(요약·SENSOR DATA)으로 분리한다.
-            // 고정 부분만 앞에 두어야 Ollama 가 KV 캐시 프리픽스를 재사용할 수 있다.
-            // 가변 부분은 아래에서 가장 최근 user 턴에 붙인다.
             string systemContent = BuildStableContent();
             string volatileContent = BuildVolatileContent(conversationSummary, config, chatHistory);
 
-            // ★ v3.71.0: System-in-user workaround for Gemma + Mistral
+            // System-in-user workaround for Gemma + Mistral
             // Gemma: ignores system role entirely
             // Mistral/NeMo: system message loses authority in multi-turn, drops in single-message edge case
             bool useGemmaWorkaround = NeedsSystemInUserWorkaround(config);
@@ -1475,7 +1458,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 });
             }
 
-            // ★ v3.64.0: Dynamic history window based on model context size
+            // Dynamic history window based on model context size
             int maxHistory = GetHistoryWindow(config);
             int histStart = chatHistory.Count > maxHistory ? chatHistory.Count - maxHistory : 0;
             bool systemInjected = false;
@@ -1511,8 +1494,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 }
             }
 
-            // Current user message — 가변 컨텍스트(요약·SENSOR DATA)를 여기에 붙인다.
-            // 여기까지의 메시지는 턴이 바뀌어도 동일하므로 프리픽스 캐시가 유지된다.
             if (!string.IsNullOrEmpty(userMessage))
             {
                 string content = userMessage;
@@ -1543,8 +1524,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
             else if (!string.IsNullOrEmpty(volatileContent))
             {
-                // userMessage 없는 빌드(아이들 코멘터리 등) — 가변 컨텍스트를 붙일 곳이 없으면
-                // 모델이 현재 상황을 전혀 못 본다. 마지막 user 턴에 이어 붙이거나 새로 추가한다.
                 if (messages.Count > 0 && messages[messages.Count - 1].Role == "user")
                 {
                     var last = messages[messages.Count - 1];
@@ -1571,7 +1550,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             return messages;
         }
 
-        // ★ v3.70.0: RAG — build prompt with search results for knowledge queries
+        // RAG — build prompt with search results for knowledge queries
         public static List<LLMClient.ChatMessage> BuildForKnowledgeQuery(
             string query, List<Knowledge.SearchResult> results,
             List<ChatMessage> chatHistory, MachineSpiritConfig config, string conversationSummary)
@@ -1579,8 +1558,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             // Build the same way as Build() but add [REFERENCE DATA] section
             var messages = new List<LLMClient.ChatMessage>();
 
-            // Build() 과 동일한 분리 — 고정 부분만 프리픽스에 둔다.
-            // 참고 자료(REFERENCE DATA)는 질의마다 달라지므로 당연히 가변 쪽이다.
             string systemContent = BuildStableContent();
             var volatileSb = new StringBuilder(BuildVolatileContent(conversationSummary, config, chatHistory));
 
@@ -1624,7 +1601,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             for (int i = start; i < chatHistory.Count; i++)
             {
                 var msg = chatHistory[i];
-                if (string.IsNullOrWhiteSpace(msg.Text)) continue; // ★ Skip empty history messages
+                if (string.IsNullOrWhiteSpace(msg.Text)) continue; // Skip empty history messages
                 // Skip internal system notifications (not real conversation)
                 if (!msg.IsUser && msg.Text.StartsWith("[")) continue;
                 string role = msg.IsUser ? "user" : "assistant";
@@ -1644,7 +1621,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
 
             // Add user query with system injection for Gemma/Mistral
-            // 가변 컨텍스트(SENSOR DATA + REFERENCE DATA)는 질의 바로 앞에 붙인다.
             string queryContent = string.IsNullOrEmpty(volatileContent)
                 ? query
                 : $"{volatileContent}\n\n{query}";
@@ -1653,7 +1629,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 var family = LLMClient.DetectFamily(config?.Model);
                 string tag = family == LLMClient.ModelFamily.Mistral ? "### System Instructions ###" : "[INSTRUCTION]";
                 string endTag = family == LLMClient.ModelFamily.Mistral ? "### End Instructions ###" : "[/INSTRUCTION]";
-                // queryContent 에는 이미 가변 컨텍스트가 붙어 있다 — query 로 되돌리면 참고 자료가 사라진다.
                 queryContent = $"{tag}\n{systemContent}\n{endTag}\n\n{queryContent}";
             }
             messages.Add(new LLMClient.ChatMessage { Role = "user", Content = queryContent });
@@ -1683,7 +1658,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.66.0: Build messages for dialogue reaction — Machine Spirit comments on NPC conversations.
+        /// Build messages for dialogue reaction — Machine Spirit comments on NPC conversations.
         /// Uses [SKIP] mechanism so uninteresting dialogue is ignored.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForDialogue(
@@ -1700,13 +1675,13 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 Language.Chinese => "认知体截获了这段对话。用你的角色身份简短评论（1-2句）。如果对话无趣，只回复[SKIP]。",
                 _ => "Cogitator intercepted this conversation. Comment briefly in character (1-2 sentences). If the dialogue is mundane, respond with [SKIP] only."
             };
-            // ★ v3.74.0: Reframed as cogitator log — no quotes to prevent RP continuation
+            // Reframed as cogitator log — no quotes to prevent RP continuation
             string prompt = $"[COGITATOR LOG] Vox activity detected — {evt.Speaker} discussed: {evt.Text}\n{instruction}";
             return Build(chatHistory, config, prompt, conversationSummary);
         }
 
         /// <summary>
-        /// ★ v3.70.0: Build prompt for dialogue scene START — introduce the NPC/situation.
+        /// Build prompt for dialogue scene START — introduce the NPC/situation.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForDialogueStart(
             List<ChatMessage> chatHistory,
@@ -1715,7 +1690,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         {
             var dialogueLines = GameEventCollector.DialogueBuffer;
             var sb = new StringBuilder();
-            // ★ v3.74.0: Reframed as cogitator sensor data
+            // Reframed as cogitator sensor data
             sb.AppendLine("[COGITATOR LOG — DIALOGUE SCENE STARTING]");
             if (dialogueLines.Count > 0)
             {
@@ -1737,7 +1712,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.70.0: Build prompt for dialogue scene END — summarize reaction.
+        /// Build prompt for dialogue scene END — summarize reaction.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForDialogueEnd(
             List<ChatMessage> chatHistory,
@@ -1746,7 +1721,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         {
             var dialogueLines = GameEventCollector.DialogueBuffer;
             var sb = new StringBuilder();
-            // ★ v3.74.0: Reframed as cogitator sensor data
+            // Reframed as cogitator sensor data
             sb.AppendLine("[COGITATOR LOG — DIALOGUE SCENE CONCLUDED]");
             if (dialogueLines.Count > 0)
             {
@@ -1768,7 +1743,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.66.0: Build messages for session greeting — Machine Spirit welcomes the Lord Captain.
+        /// Build messages for session greeting — Machine Spirit welcomes the Lord Captain.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForGreeting(
             List<ChatMessage> chatHistory,
@@ -1787,7 +1762,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.66.0: Build messages for area transition — Machine Spirit scans new location.
+        /// Build messages for area transition — Machine Spirit scans new location.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForAreaTransition(
             GameEvent evt,
@@ -1808,7 +1783,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.68.0: Build prompt for batched events from EventCoalescer.
+        /// Build prompt for batched events from EventCoalescer.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForMergedEvents(
             List<GameEvent> events,
@@ -1872,8 +1847,8 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         Scan,
         Vox,
         Greeting,
-        Faith,    // ★ v3.68.0
-        Quest     // ★ v3.68.0
+        Faith,
+        Quest
     }
 
     /// <summary>
@@ -1884,7 +1859,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         public bool IsUser;
         public string Text;
         public float Timestamp;
-        public MessageCategory Category; // ★ v3.66.0: Color-coded message categories
-        public int Id; // ★ 스트리밍 추적용 고유 Id (0=미할당). 인덱스/타임스탬프 시프트·충돌에 안전한 추적.
+        public MessageCategory Category; // Color-coded message categories
+        public int Id;
     }
 }

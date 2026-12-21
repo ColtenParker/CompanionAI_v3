@@ -1,20 +1,6 @@
 // Planning/LLM/LLMHttpClient.cs
-// ★ v3.114.0 (Phase F.2): LLM HTTP 통합 클라이언트.
-// LLMCommander/Scorer/Judge/Warmup 4 파일의 UnityWebRequest 중복(약 70%)을 제거.
-// 본 파일은 skeleton — caller 마이그레이션은 후속 commit 에서 진행.
 //
-// 비공유 (caller-owned, 의도적):
-//   - Latch (_isCommanding/_isScoring/_isJudging/_isWarming): caller 별로 의미가 다름
-//   - Watchdog (LLMScorer C3 fix): Scorer 전용 안전망
-//   - Response 파싱: 도메인별 (CommanderDirective/ScorerWeights/JudgeConfidence/없음)
 //
-// 공유 (이 파일에서 통합):
-//   - Request body 빌딩 (BuildChatRequest)
-//   - UnityWebRequest 라이프사이클 (PostChatAsync)
-//   - HttpWebRequest sync POST (PostGenerateSync — Warmup unload 전용)
-//   - URL 정규화 (NormalizeBaseUrl)
-//   - 모델 결정 체인 (ResolveModel: LLMJudgeModel → "gemma4:e4b")
-//   - message.content 추출 (ExtractContent)
 
 using System;
 using System.Collections;
@@ -28,19 +14,14 @@ using CompanionAI_v3.Logging;
 namespace CompanionAI_v3.Planning.LLM
 {
     /// <summary>
-    /// ★ v3.114.0 (Phase F.2): Ollama HTTP 통합 클라이언트.
     ///
-    /// 목적: 4 caller (LLMCommander/Scorer/Judge/Warmup) 의 HTTP 중복 제거.
-    /// 호출자는 latch/watchdog/응답 파싱만 책임짐 — 그 외 HTTP 플러밍은 모두 이 클래스 위임.
     ///
-    /// 사용 패턴 (코루틴):
     /// <code>
     /// var body = LLMHttpClient.BuildChatRequest(model, systemMsg, userMsg, numPredict: 50);
     /// LLMHttpClient.Response result = default;
     /// yield return LLMHttpClient.PostChatAsync(baseUrl, body, 30, r =&gt; result = r);
     /// if (result.Success) {
     ///     string content = LLMHttpClient.ExtractContent(result.RawJson);
-    ///     // 도메인별 파싱…
     /// }
     /// </code>
     /// </summary>
@@ -50,35 +31,19 @@ namespace CompanionAI_v3.Planning.LLM
         // Response struct
         // ═══════════════════════════════════════════════════════════
 
-        /// <summary>
-        /// HTTP 요청 결과 — 성공/실패, 응답 본문, 에러, HTTP 상태 코드,
-        /// 경과 시간, 타임아웃 여부.
-        /// </summary>
         public struct Response
         {
-            /// <summary>HTTP 200 + 네트워크 정상 시 true.</summary>
             public bool Success;
-            /// <summary>응답 본문 (JSON 원문). 실패 시 null/empty 가능.</summary>
             public string RawJson;
-            /// <summary>실패 시 에러 메시지. 성공 시 null.</summary>
             public string ErrorMessage;
-            /// <summary>HTTP 상태 코드 (responseCode). 0 이면 미수신.</summary>
             public int HttpStatusCode;
-            /// <summary>요청 시작 ~ 응답 도착까지 경과 시간 (초).</summary>
             public float ElapsedSeconds;
-            /// <summary>타임아웃으로 실패한 경우 true.</summary>
             public bool WasTimeout;
         }
 
         // ═══════════════════════════════════════════════════════════
-        // 공유 헬퍼
         // ═══════════════════════════════════════════════════════════
 
-        /// <summary>
-        /// 모델 결정 체인: LLMJudgeModel (사용자 명시) → "gemma4:e4b" 폴백.
-        /// MachineSpirit.Model 은 narrative/dialogue 전용 — 전투 LLM 과 분리.
-        /// (UI 의 RECOMMENDED_JUDGE_MODEL 과 동일 폴백, 사용자 미설정 시 표시/동작 일치.)
-        /// </summary>
         public static string ResolveModel()
         {
             var judgeModel = Main.Settings?.LLMJudgeModel;
@@ -88,11 +53,6 @@ namespace CompanionAI_v3.Planning.LLM
             return "gemma4:e4b";
         }
 
-        /// <summary>
-        /// Ollama base URL 정규화: 후행 '/' 제거 + '/v1' suffix 제거.
-        /// 입력이 null/empty 면 "http://localhost:11434" 폴백.
-        /// </summary>
-        /// <param name="baseUrl">사용자 설정 ApiUrl (예: "http://localhost:11434/v1").</param>
         public static string NormalizeBaseUrl(string baseUrl)
         {
             if (string.IsNullOrEmpty(baseUrl))
@@ -104,21 +64,9 @@ namespace CompanionAI_v3.Planning.LLM
             return url;
         }
 
-        /// <summary>
-        /// Ollama /api/chat request body 빌더.
-        /// systemMsg 가 null/empty 면 user 메시지만 포함 (Warmup 패턴).
-        /// </summary>
-        /// <param name="model">모델 ID (예: "gemma4:e4b").</param>
-        /// <param name="systemMsg">system role 컨텐트 (null/empty 시 생략).</param>
-        /// <param name="userMsg">user role 컨텐트 (필수).</param>
         /// <param name="numPredict">max output tokens (Warmup=1, Judge=50, Scorer=120).</param>
-        /// <param name="temperature">샘플링 온도 (default 0 — deterministic).</param>
-        /// <param name="think">thinking 모드 활성화 여부 (Gemma4 는 false 권장).</param>
-        /// <param name="keepAlive">모델 메모리 유지 시간(초). -1 = 무한, 0 = 즉시 언로드.</param>
         /// <param name="format">
-        /// Ollama Structured Output 스키마 (<see cref="LLMSchemas"/>). null 이면 미첨부 — 종전 동작.
-        /// 지정 시 모델 출력이 스키마에 맞게 제약된다. 호출자의 파서는 그대로 두는 것이 안전하다
-        /// (구버전 Ollama·미지원 모델에서는 제약이 걸리지 않을 수 있음).
+        /// <see cref="LLMSchemas"/>
         /// </param>
         public static JObject BuildChatRequest(
             string model,
@@ -135,9 +83,6 @@ namespace CompanionAI_v3.Planning.LLM
                 messages.Add(new JObject { ["role"] = "system", ["content"] = systemMsg });
             messages.Add(new JObject { ["role"] = "user", ["content"] = userMsg ?? "" });
 
-            // ★ v3.114.0 (Phase F.2 review): legacy 4 callers 의 JObject 삽입 순서 보존 —
-            //   options 가 think 보다 먼저. JSON wire-level byte-identity 유지 (Ollama 는 순서 무관하지만
-            //   네트워크 캡쳐 diff 시 마이그레이션 전후 동일).
             var body = new JObject
             {
                 ["model"] = model,
@@ -152,16 +97,11 @@ namespace CompanionAI_v3.Planning.LLM
                 ["think"] = think
             };
 
-            // format 은 마지막에 — 미지정 시 종전 요청과 바이트 동일하게 유지된다.
             if (format != null) body["format"] = format;
 
             return body;
         }
 
-        /// <summary>
-        /// Ollama 응답 본문에서 message.content 추출.
-        /// 파싱 실패 시 원문 반환 (legacy fallback — 4 caller 동일 동작).
-        /// </summary>
         public static string ExtractContent(string rawResponse)
         {
             if (string.IsNullOrEmpty(rawResponse)) return "";
@@ -178,20 +118,11 @@ namespace CompanionAI_v3.Planning.LLM
         }
 
         // ═══════════════════════════════════════════════════════════
-        // Async POST (UnityWebRequest, 코루틴 — 4 caller async 경로)
         // ═══════════════════════════════════════════════════════════
 
         /// <summary>
-        /// UnityWebRequest 비동기 POST → /api/chat.
-        /// 4 caller (Commander/Scorer/Judge/Warmup) 의 공통 async 경로.
         ///
-        /// 결과는 onComplete 콜백으로 전달.
-        /// 실패 케이스: 요청 빌드 실패 / 네트워크 오류 / 타임아웃 / 비-200 status.
         /// </summary>
-        /// <param name="baseUrl">사용자 설정 ApiUrl (정규화는 내부에서 수행).</param>
-        /// <param name="requestBody">BuildChatRequest 로 만든 JObject.</param>
-        /// <param name="timeoutSeconds">UnityWebRequest.timeout (초).</param>
-        /// <param name="onComplete">완료 시 호출되는 콜백 (Response 1개 인자). null 이면 결과 무시.</param>
         public static IEnumerator PostChatAsync(
             string baseUrl,
             JObject requestBody,
@@ -237,7 +168,7 @@ namespace CompanionAI_v3.Planning.LLM
                 yield break;
             }
 
-            // ★ v3.114.0 (Phase F.2 review): try/finally guarantees Dispose + callback exactly once
+            // (Phase F.2 review): try/finally guarantees Dispose + callback exactly once
             // even if SendWebRequest throws. Caller latch invariant (_isXing) depends on this.
             float startTime = Time.realtimeSinceStartup;
             Response response = default(Response);
@@ -291,20 +222,12 @@ namespace CompanionAI_v3.Planning.LLM
         }
 
         // ═══════════════════════════════════════════════════════════
-        // Sync POST (HttpWebRequest — Warmup unload 전용)
         // ═══════════════════════════════════════════════════════════
 
         /// <summary>
-        /// 동기 POST → /api/generate. **셧다운 시 모델 언로드 전용**.
-        /// 코루틴은 셧다운 중 불안정하므로 blocking HttpWebRequest 사용.
         ///
         /// Body: {"model":"&lt;model&gt;","keep_alive":&lt;keepAlive&gt;}
-        /// 일반적으로 keepAlive=0 (즉시 언로드) 로 사용.
         /// </summary>
-        /// <param name="baseUrl">사용자 설정 ApiUrl.</param>
-        /// <param name="model">언로드할 모델 ID.</param>
-        /// <param name="keepAlive">keep_alive 값 (0 = 즉시 해제).</param>
-        /// <param name="timeoutMs">Timeout + ReadWriteTimeout 동일값 (ms).</param>
         public static Response PostGenerateSync(
             string baseUrl,
             string model,
@@ -336,7 +259,7 @@ namespace CompanionAI_v3.Planning.LLM
                     return new Response
                     {
                         Success = true,
-                        RawJson = null, // 본문 읽지 않음 — 셧다운 중 latency 최소화
+                        RawJson = null,
                         ErrorMessage = null,
                         HttpStatusCode = (int)resp.StatusCode,
                         ElapsedSeconds = sw.ElapsedMilliseconds / 1000f,

@@ -12,16 +12,12 @@ using CompanionAI_v3.Logging;
 
 namespace CompanionAI_v3.UI
 {
-    /// <summary>
-    /// v3.0: 메인 UI — Imperial Dark tab system (8 tabs)
-    /// </summary>
     public static class MainUI
     {
         // ── Tab system ───────────────────────────────────────────
         private enum UITab { Party, Gameplay, Combat, Performance, Language, Debug, MachineSpirit, LLMCombatAI }
         private static UITab _activeTab = UITab.Party;
 
-        // 필수 탭 — 항상 표시. Machine Spirit 은 모드의 간판 기능이라 여기에 포함한다.
         private static readonly (UITab tab, string locKey)[] PrimaryTabDefs = new[]
         {
             (UITab.Party,         "TabParty"),
@@ -31,8 +27,6 @@ namespace CompanionAI_v3.UI
             (UITab.Language,      "TabLanguage"),
         };
 
-        // 고급 탭 — 기본 접힘(Settings.ShowAdvancedTabs). 대부분의 플레이어가 쓰지 않는데
-        // 필수 탭과 같은 무게로 노출되어 "UI 가 복잡하다"는 인상의 주원인이었다.
         private static readonly (UITab tab, string locKey)[] AdvancedTabDefs = new[]
         {
             (UITab.LLMCombatAI,   "TabLLMCombatAI"),
@@ -44,7 +38,7 @@ namespace CompanionAI_v3.UI
         private static string _selectedCharacterId = "";
         private static CharacterSettings _editingSettings = null;
         private static Vector2 _scrollPosition = Vector2.zero;
-        private static bool _showAdvancedSettings = false;  // ★ v3.5.13: 고급 설정 접기/펴기
+        private static bool _showAdvancedSettings = false;
 
         // ── Scaled dimensions ────────────────────────────────────
         private static float CHECKBOX_SIZE     => UIStyles.Sd(34f);
@@ -109,7 +103,6 @@ namespace CompanionAI_v3.UI
         {
             bool showAdvanced = Main.Settings.ShowAdvancedTabs;
 
-            // 1행: 필수 탭 + 고급 토글
             GUILayout.BeginHorizontal();
             foreach (var (tab, locKey) in PrimaryTabDefs)
                 DrawTabButton(tab, L(locKey));
@@ -122,7 +115,6 @@ namespace CompanionAI_v3.UI
                 UIStyles.TabInactive, GUILayout.Height(UIStyles.Sd(24))))
             {
                 Main.Settings.ShowAdvancedTabs = !showAdvanced;
-                // 접을 때 고급 탭을 보고 있었다면 필수 탭으로 되돌린다 (빈 화면 방지)
                 if (!Main.Settings.ShowAdvancedTabs && IsAdvancedTab(_activeTab))
                     _activeTab = UITab.Party;
             }
@@ -130,10 +122,9 @@ namespace CompanionAI_v3.UI
 
             if (!showAdvanced) return;
 
-            // 2행: 고급 탭 (펼쳤을 때만)
             UIStyles.Space(3);
             GUILayout.BeginHorizontal();
-            GUILayout.Space(UIStyles.Sd(12));  // 하위 항목임을 들여쓰기로 표현
+            GUILayout.Space(UIStyles.Sd(12));
             foreach (var (tab, locKey) in AdvancedTabDefs)
                 DrawTabButton(tab, L(locKey));
             GUILayout.FlexibleSpace();
@@ -284,8 +275,6 @@ namespace CompanionAI_v3.UI
                 iv = DrawSliderSettingIntLarge(L("MaxPlayerAlliesHit"), L("MaxPlayerAlliesHitDesc"), aoeConfig.MaxPlayerAlliesHit, 0, 3);
                 if (iv != aoeConfig.MaxPlayerAlliesHit) { aoeConfig.MaxPlayerAlliesHit = iv; aoeChanged = true; }
 
-                // 최소값 2 — ClusterDetector.MIN_CLUSTER_SIZE 가 Math.Max(2, 설정값)로 clamp 하므로
-                // 1 은 효과가 없음 (단일 적 AoE 는 낭비라 의도적 미지원). UI 를 실제 동작과 일치시킴.
                 iv = DrawSliderSettingIntLarge(L("CfgMinClusterSize"), L("CfgMinClusterSizeDesc"), aoeConfig.MinClusterSize, 2, 5);
                 if (iv != aoeConfig.MinClusterSize) { aoeConfig.MinClusterSize = iv; aoeChanged = true; }
 
@@ -444,11 +433,10 @@ namespace CompanionAI_v3.UI
                 GUILayout.EndHorizontal();
             }
 
-            // ★ v3.109.0: LLM 시각 오버레이 (위협 랭킹 + 액션 프리뷰)
             Main.Settings.EnableLLMVisualOverlay = DrawCheckbox(Main.Settings.EnableLLMVisualOverlay, L("EnableLLMVisualOverlay"));
             GUILayout.Label($"<color={UIStyles.TextMid}>{L("EnableLLMVisualOverlayDesc")}</color>", UIStyles.Description);
 
-            // ★ v3.84.0: LLM Developer Tools section
+            // LLM Developer Tools section
             UIStyles.Space(UIStyles.SpaceLG);
             GUILayout.Label($"<color={UIStyles.RoleGold}>\u2500\u2500 {L("LLMDevTools")} \u2500\u2500</color>", UIStyles.BoldLabel);
             GUILayout.Label($"<color={UIStyles.Danger}>{L("LLMDevToolsWarning")}</color>", UIStyles.Description);
@@ -468,18 +456,13 @@ namespace CompanionAI_v3.UI
         private static bool _llmCombatInstallingModel;
         private static string _llmCombatInstallStatus = "";
         private static string _llmCombatPendingModelSelect;
-        private static bool _llmCombatCatalogExpanded;  // 다운로드 카탈로그 펼침 상태
-        private static string _llmCombatDeleteConfirm;   // ★ v3.94.0: 삭제 확인 대기 중인 모델
+        private static bool _llmCombatCatalogExpanded;
+        private static string _llmCombatDeleteConfirm;
 
         private const string RECOMMENDED_JUDGE_MODEL = "gemma4:e4b";
 
-        /// <summary>
-        /// 다운로드 가능 모델 카탈로그 (Gemma 4 + Qwen 3.5 시리즈).
-        /// Name: Ollama pull 이름 / SizeGB: 디스크 크기 / Desc: 설명
-        /// </summary>
         private static readonly (string Name, float SizeGB, string Desc)[] DOWNLOADABLE_MODELS = new[]
         {
-            // Gemma 4 series — QAT 판은 같은 모델의 양자화 학습판으로 용량이 크게 작다
             ("gemma4:e2b-it-qat", 4.3f, "Gemma 4 E2B QAT — smallest, fits 6GB VRAM, 128K context"),
             ("gemma4:e4b-it-qat", 6.1f, "Gemma 4 E4B QAT — same model as E4B at 2/3 the size, 128K context"),
             ("gemma4:e2b",    7.2f, "Gemma 4 E2B — lightweight, 128K context"),
@@ -516,8 +499,6 @@ namespace CompanionAI_v3.UI
             Main.Settings.EnableLLMCombatAI = DrawCheckbox(Main.Settings.EnableLLMCombatAI, L("LLMCombatAIEnable"));
             UIStyles.Space(UIStyles.SpaceXS);
 
-            // 전투 LLM 상태 — 실패해도 휴리스틱으로 조용히 폴백하므로, 표시가 없으면
-            // "켜져 있는데 실제로는 안 쓰이는" 상태를 사용자가 알 수 없다.
             if (Main.Settings.EnableLLMCombatAI)
             {
                 string combatErr = CompanionAI_v3.Planning.LLM.LLMDiagnostics.CombatLastError;
@@ -743,10 +724,6 @@ namespace CompanionAI_v3.UI
             }
         }
 
-        /// <summary>
-        /// 다운로드 가능 모델 카탈로그 (Collapsible).
-        /// 헤더를 클릭하면 접고/펼침. 펼친 상태에서는 표 형태로 모델 표시.
-        /// </summary>
         private static void DrawLLMCombatAIDownloadCatalog(bool ollamaConnected, System.Collections.Generic.IReadOnlyList<MSp.OllamaSetup.InstalledModel> installed)
         {
             // ── Collapsible Header (clickable) ──
@@ -797,7 +774,6 @@ namespace CompanionAI_v3.UI
                 // Cell row (alternate row tinting via SectionBox or plain)
                 GUILayout.BeginHorizontal();
 
-                // Status cell — 흰색에 가깝게
                 string statusCell = alreadyInstalled
                     ? $"<color={UIStyles.Green}>\u2713</color>"
                     : $"<color=#FFFFFF>\u25a1</color>";
@@ -812,18 +788,14 @@ namespace CompanionAI_v3.UI
                     : $"<color=#FFFFFF>{shortName}</color>";
                 GUILayout.Label(nameCell, UIStyles.Label, GUILayout.Width(UIStyles.Sd(180)));
 
-                // Size cell — 밝게
                 GUILayout.Label($"<color=#E0E0E0>{entry.SizeGB:F1}GB</color>", UIStyles.Label, GUILayout.Width(UIStyles.Sd(60)));
 
-                // Description cell — 흰색
                 GUILayout.Label($"<color=#FFFFFF>{entry.Desc}</color>", UIStyles.Label, GUILayout.ExpandWidth(true));
 
-                // Action cell — ★ v3.94.0: Download / Delete 분기
                 if (alreadyInstalled)
                 {
                     if (isDeletePending)
                     {
-                        // 삭제 확인 모드: Yes / No
                         GUI.enabled = !MSp.OllamaSetup.IsDeletingModel && !_llmCombatInstallingModel;
                         if (GUILayout.Button($"<color={UIStyles.Danger}>Yes</color>", UIStyles.Button, GUILayout.Width(UIStyles.Sd(52)), GUILayout.Height(BUTTON_HEIGHT)))
                         {
@@ -838,7 +810,6 @@ namespace CompanionAI_v3.UI
                     }
                     else
                     {
-                        // 삭제 버튼
                         GUI.enabled = !MSp.OllamaSetup.IsDeletingModel && !_llmCombatInstallingModel;
                         if (GUILayout.Button($"<color={UIStyles.Danger}>\u2716 Delete</color>", UIStyles.Button, GUILayout.Width(UIStyles.Sd(110)), GUILayout.Height(BUTTON_HEIGHT)))
                         {
@@ -849,7 +820,6 @@ namespace CompanionAI_v3.UI
                 }
                 else
                 {
-                    // 다운로드 버튼
                     GUI.enabled = !_llmCombatInstallingModel;
                     if (GUILayout.Button($"<color={UIStyles.Gold}>\u2b07 Download</color>", UIStyles.Button, GUILayout.Width(UIStyles.Sd(110)), GUILayout.Height(BUTTON_HEIGHT)))
                     {
@@ -1132,11 +1102,6 @@ namespace CompanionAI_v3.UI
             DrawMachineSpiritStatus(ms);
         }
 
-        /// <summary>
-        /// Machine Spirit 연결 상태 상시 표시 — 실패가 로그에만 남아 사용자가
-        /// "설정은 다 했는데 반응이 없다"로 겪던 문제(커뮤니티 제보) 해소.
-        /// 진단 진행/결과 + 마지막 요청 실패 사유를 이 한 줄에서 확인 가능.
-        /// </summary>
         private static void DrawMachineSpiritStatus(MSp.MachineSpiritConfig ms)
         {
             UIStyles.Space(UIStyles.SpaceXS);
@@ -1154,7 +1119,6 @@ namespace CompanionAI_v3.UI
             if (!string.IsNullOrEmpty(lastError))
                 GUILayout.Label($"<color={UIStyles.RoleRed}>⚠ {lastError}</color>", UIStyles.Description);
 
-            // 목적지 요약 — 사용자가 어디에 연결하려 하는지 항상 보이게
             GUILayout.Label($"<color={UIStyles.TextMid}>{ms.Provider} · {ms.Model} · {ms.ApiUrl}</color>", UIStyles.Description);
         }
 
@@ -1238,10 +1202,10 @@ namespace CompanionAI_v3.UI
 
         private static readonly Dictionary<MSp.ApiProvider, ModelPreset[]> _modelPresets = new()
         {
-            [MSp.ApiProvider.Ollama] = null, // ★ v3.70.0: Ollama uses tier-based selection instead
+            [MSp.ApiProvider.Ollama] = null, // Ollama uses tier-based selection instead
         };
 
-        // ★ v3.70.0: Ollama models organized by GPU tier
+        // Ollama models organized by GPU tier
         private struct OllamaTier
         {
             public string Label;      // "4B", "12B", "27B+"
@@ -1289,16 +1253,12 @@ namespace CompanionAI_v3.UI
 
         private static readonly Dictionary<MSp.ApiProvider, ModelPreset[]> _cloudPresets = new()
         {
-            // Gemini: 3.x 만 사용. 3.1 Pro 는 아직 preview 라 제외 — preview 는 2주 예고로 폐기될 수 있어
-            // 모드에 고정 프리셋으로 넣으면 이번 Groq 사태와 같은 고장이 반복된다.
             [MSp.ApiProvider.Gemini] = new[]
             {
                 new ModelPreset { Id = "gemini-3.7-flash",      Label = "Gemini 3.7 Flash",      DescKey = "MSModel_gemini37flash" },
                 new ModelPreset { Id = "gemini-3.6-flash",      Label = "Gemini 3.6 Flash",      DescKey = "MSModel_gemini36flash" },
                 new ModelPreset { Id = "gemini-3.5-flash-lite", Label = "Gemini 3.5 Flash-Lite", DescKey = "MSModel_gemini35lite" },
             },
-            // Groq: 기존 3종(llama-3.3-70b-versatile / qwen3-32b / llama-4-scout)은 모두 폐기됨
-            // (2026-07-17, 2026-08-16). Groq 공식 권장 대체 모델로 교체.
             [MSp.ApiProvider.Groq] = new[]
             {
                 new ModelPreset { Id = "qwen/qwen3.6-27b",     Label = "Qwen 3.6 27B",   DescKey = "MSModel_qwen36_27b" },
@@ -1319,7 +1279,7 @@ namespace CompanionAI_v3.UI
         {
             GUILayout.Label($"<color={UIStyles.TextLight}>{L("MSModel")}</color>", UIStyles.BoldLabel);
 
-            // ★ v3.70.0: Ollama uses tier-based selection
+            // Ollama uses tier-based selection
             if (ms.Provider == MSp.ApiProvider.Ollama)
             {
                 DrawOllamaModelSelection(ms);
@@ -1362,7 +1322,7 @@ namespace CompanionAI_v3.UI
             }
         }
 
-        // ★ v3.72.0: Clean Ollama model selection UI
+        // Clean Ollama model selection UI
         private static bool _ollamaScannedOnce;
 
         private static void DrawOllamaModelSelection(MSp.MachineSpiritConfig ms)
@@ -1651,7 +1611,7 @@ namespace CompanionAI_v3.UI
                 Log.UI.Debug($"[MachineSpirit] Model '{modelId}' installed successfully");
                 proc.Dispose();
 
-                // ★ v3.71.0: Check and fix template for community models
+                // Check and fix template for community models
                 _installStatus = "Verifying template...";
                 yield return MSp.OllamaSetup.CheckAndFixTemplate(modelId);
 
@@ -1778,7 +1738,6 @@ namespace CompanionAI_v3.UI
             GUILayout.Label($"<color={UIStyles.TextMid}>{L("EnableWeaponSetRotationDesc")}</color>", UIStyles.Description);
             UIStyles.Space(UIStyles.SpaceLG);
 
-            // 마무리 우선 — 끄면 킬 보너스가 축소되어 고위협/고체력 적(보스)을 더 적극적으로 노린다
             _editingSettings.FinishLowHPEnemies = DrawCheckbox(_editingSettings.FinishLowHPEnemies, L("FinishLowHPEnemies"));
             GUILayout.Label($"<color={UIStyles.TextMid}>{L("FinishLowHPEnemiesDesc")}</color>", UIStyles.Description);
             UIStyles.Space(UIStyles.SpaceLG);
@@ -1809,7 +1768,6 @@ namespace CompanionAI_v3.UI
             // Reset button
             if (GUILayout.Button($"<color={UIStyles.Gold}>{L("ResetToDefault")}</color>", UIStyles.Button, GUILayout.Width(UIStyles.Sd(134)), GUILayout.Height(UIStyles.Sd(24))))
             {
-                // ★ v3.110.11: MinSafeDistance, MinEnemiesForAoE 삭제 (자동 계산 / AIConfig로 이전)
                 _editingSettings.HealAtHPPercent = 50;
                 _editingSettings.UseKillSimulator = true;
                 _editingSettings.UseAoEOptimization = true;
@@ -1833,8 +1791,6 @@ namespace CompanionAI_v3.UI
             UIStyles.Space(UIStyles.SpaceLG);
 
             // Sliders
-            // ★ v3.110.11: MinSafeDistance 슬라이더 삭제 — WeaponRangeProfile 자동 계산.
-            // ★ v3.110.11: MinEnemiesForAoE 슬라이더 삭제 — AIConfig.AoE.MinClusterSize (고급 설정 탭)로 이전.
             _editingSettings.HealAtHPPercent = DrawSliderSettingInt(
                 L("HealAtHPPercent"),
                 L("HealAtHPPercentDesc"),
@@ -1982,7 +1938,6 @@ namespace CompanionAI_v3.UI
                 var partyMembers = Game.Instance.Player.PartyAndPets;
                 if (partyMembers == null || partyMembers.Count == 0) return new List<CharacterInfo>();
 
-                // ★ v3.7.15: 사역마(Familiar/Pet) 제외 - IsPet 체크
                 return partyMembers
                     .Where(unit => unit != null)
                     .Where(unit => !unit.IsPet)

@@ -1,5 +1,5 @@
 // MachineSpirit/Knowledge/BM25Search.cs
-// ★ v3.70.0: BM25 keyword search engine for game knowledge
+// BM25 keyword search engine for game knowledge
 using System;
 using System.Collections.Generic;
 using System.Linq;

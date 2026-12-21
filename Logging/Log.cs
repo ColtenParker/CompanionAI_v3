@@ -3,16 +3,11 @@ using System;
 namespace CompanionAI_v3.Logging
 {
     /// <summary>
-    /// ★ Phase 2: 카테고리 로깅 인프라.
-    /// 기존 Main.Log* 평면 4함수 대체. 모듈별 필터링 + 디버깅 효율 향상.
     ///
-    /// 매핑:
     ///   Main.Log         → Log.&lt;Cat&gt;.Info
-    ///   Main.LogDebug    → Log.&lt;Cat&gt;.Debug   (EnableDebugLogging 게이팅 보존)
     ///   Main.LogWarning  → Log.&lt;Cat&gt;.Warn
     ///   Main.LogError    → Log.&lt;Cat&gt;.Error
     ///
-    /// 카테고리 → 폴더:
     ///   Engine        → Core, Execution, GameInterface
     ///   Planning      → Planning (Planners, Plans, LLM)
     ///   Analysis      → Analysis
@@ -21,7 +16,6 @@ namespace CompanionAI_v3.Logging
     ///   Diagnostics   → Diagnostics
     ///   UI            → UI
     ///
-    /// 출력 형식: [CompanionAI][&lt;CategoryName&gt;][&lt;LEVEL&gt;] message
     /// </summary>
     public static class Log
     {
@@ -34,9 +28,6 @@ namespace CompanionAI_v3.Logging
         public static readonly Category UI            = new Category("UI");
     }
 
-    /// <summary>
-    /// 카테고리별 로거. ModEntry?.Logger?. null-safety 패턴 (기존 Main.Log* 와 동일).
-    /// </summary>
     public sealed class Category
     {
         private readonly string _name;

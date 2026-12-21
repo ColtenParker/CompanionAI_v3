@@ -57,7 +57,6 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "胜利欢呼" }
             },
 
-            // ★ v3.20.2: Debug & Diagnostics 섹션
             ["DebugDiagnostics"] = new() {
                 { Language.English, "Debug & Diagnostics" },
                 { Language.Russian, "Отладка и диагностика" },
@@ -83,7 +82,6 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "每回合记录AI决策依据为JSON。战斗中实时更新。\n输出: [UMM文件夹]\\CompanionAI_v3\\combat_reports\\current_combat.json" }
             },
 
-            // === ★ v3.48.0: Tactical Narrator 설정 ===
             ["EnableDecisionOverlay"] = new() {
                 { Language.English, "Tactical Narrator" },
                 { Language.Russian, "Тактический рассказчик" },
@@ -230,7 +228,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Japanese, "サポート" },
                 { Language.Chinese, "辅助" }
             },
-            ["Role_Overseer"] = new() {  // ★ v3.7.91
+            ["Role_Overseer"] = new() {
                 { Language.English, "Overseer" },
                 { Language.Russian, "Надзиратель" },
                 { Language.Japanese, "オーバーシアー" },
@@ -262,7 +260,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Japanese, "チームサポーター。バフ/デバフを優先し、味方を回復、前線を避けます。" },
                 { Language.Chinese, "团队辅助。优先增益/减益，治疗队友，避免前线战斗。" }
             },
-            // ★ v3.7.91: Overseer role description
+            // Overseer role description
             ["RoleDesc_Overseer"] = new() {
                 { Language.English, "Familiar master. Uses pets as primary damage source, activates Momentum before Warp Relay, retreats within familiar ability range." },
                 { Language.Russian, "Мастер фамильяра. Использует питомцев как основной источник урона, активирует Импульс перед Варп-ретранслятором, отступает в пределах дальности способностей фамильяра." },
@@ -324,7 +322,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "与敌人保持安全距离。优先远程攻击而非近战。" }
             },
 
-            // ★ v3.2.30: Kill Simulator
+            // Kill Simulator
             ["UseKillSimulator"] = new() {
                 { Language.English, "Use Kill Simulator" },
                 { Language.Russian, "Симулятор убийств" },
@@ -338,7 +336,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "模拟多技能组合以寻找确定击杀。\n略微增加处理时间但提高击杀效率。" }
             },
 
-            // ★ v3.3.00: AOE Optimization
+            // AOE Optimization
             ["UseAoEOptimization"] = new() {
                 { Language.English, "Use AOE Optimization" },
                 { Language.Russian, "Оптимизация AOE" },
@@ -352,7 +350,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "检测敌方集群以优化AOE瞄准。\n略微增加处理时间但提高AOE效率。" }
             },
 
-            // ★ v3.4.00: Predictive Movement
+            // Predictive Movement
             ["UsePredictiveMovement"] = new() {
                 { Language.English, "Use Predictive Movement" },
                 { Language.Russian, "Предиктивное движение" },
@@ -365,7 +363,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Japanese, "敵の移動を予測してより安全な位置を選択します。\n次のターンに敵が移動できる位置を考慮します。" },
                 { Language.Chinese, "预测敌方移动以选择更安全的位置。\n考虑敌人下回合可能移动到的位置。" }
             },
-            // ★ v3.9.72: Weapon Set Rotation
+            // Weapon Set Rotation
             ["EnableWeaponSetRotation"] = new() {
                 { Language.English, "Enable Weapon Set Rotation" },
                 { Language.Russian, "Ротация комплектов оружия" },
@@ -412,7 +410,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "开启(默认)：强烈优先本回合可击杀的敌人。\n关闭：降低该优先级，更常攻击高威胁或高生命值的敌人(首领)。\n仅需击杀首领的任务请关闭。" }
             },
 
-            // ★ Phase 3: LLM-as-Judge
+            // Phase 3: LLM-as-Judge
             ["EnableLLMJudge"] = new() {
                 { Language.English, "LLM Judge" },
                 { Language.Russian, "LLM Судья" },
@@ -426,7 +424,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "使用LLM从多个候选方案中选择最佳方案。\n需要本地运行Ollama。每回合增加约1秒。" }
             },
 
-            // ★ v3.5.13: Advanced Settings UI
+            // Advanced Settings UI
             ["AdvancedSettings"] = new() {
                 { Language.English, "Advanced Settings" },
                 { Language.Russian, "Расширенные настройки" },
@@ -445,7 +443,6 @@ namespace CompanionAI_v3.Settings
                 { Language.Japanese, "デフォルトにリセット" },
                 { Language.Chinese, "重置为默认" }
             },
-            // ★ v3.110.11: MinSafeDistance 로컬라이제이션 삭제 (WeaponRangeProfile 자동 계산으로 대체).
             ["HealAtHPPercent"] = new() {
                 { Language.English, "Heal at HP%" },
                 { Language.Russian, "Лечить при HP%" },
@@ -458,9 +455,8 @@ namespace CompanionAI_v3.Settings
                 { Language.Japanese, "味方のHPがこの割合以下になったら回復を開始" },
                 { Language.Chinese, "队友HP降至此百分比以下时开始治疗" }
             },
-            // ★ v3.110.11: MinEnemiesForAoE 로컬라이제이션 삭제 (AIConfig.AoE.MinClusterSize로 중앙집중).
 
-            // ★ v3.5.20: Performance Settings
+            // Performance Settings
             ["PerformanceSettings"] = new() {
                 { Language.English, "Performance Settings" },
                 { Language.Russian, "Настройки производительности" },
@@ -528,7 +524,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "重置性能设置为默认" }
             },
 
-            // ★ v3.8.12: AOE Settings
+            // AOE Settings
             ["AoESettings"] = new() {
                 { Language.English, "AOE Settings" },
                 { Language.Russian, "Настройки AOE" },
@@ -547,7 +543,6 @@ namespace CompanionAI_v3.Settings
                 { Language.Japanese, "AOE内最大味方数" },
                 { Language.Chinese, "AOE内最大友方数" }
             },
-            // ★ v3.8.94: 설명 업데이트 — 모든 AoE 타입 통합, 허용 범위 내 감점 없음
             ["MaxPlayerAlliesHitDesc"] = new() {
                 { Language.English, "Maximum number of allies allowed in ALL AOE areas (self-AoE, melee AoE, ranged AoE).\n0 = Never hit allies, 1 = Allow 1 ally, 2 = Allow 2, 3 = Allow 3.\nWithin limit = fully allowed (no penalty)." },
                 { Language.Russian, "Максимальное количество союзников во ВСЕХ зонах AOE (собственная, ближняя, дальняя).\n0 = Никогда не задевать, 1 = Допустимо 1, 2 = Допустимо 2, 3 = Допустимо 3.\nВ пределах лимита = полностью разрешено (без штрафа)." },
@@ -561,9 +556,7 @@ namespace CompanionAI_v3.Settings
                 { Language.Chinese, "重置AOE设置为默认" }
             },
 
-            // ★ v3.16.2: aiconfig.json 전체 설정 UI 노출
             // ═══════════════════════════════════════════════════
-            // 상위 그룹: AI 로직 설정
             // ═══════════════════════════════════════════════════
             ["LogicSettings"] = new() {
                 { Language.English, "⚠ AI Logic Settings" },
@@ -577,7 +570,6 @@ namespace CompanionAI_v3.Settings
                 { Language.Japanese, "⚠️ 警告：AI内部の意思決定パラメータです。\n理解なく変更すると予測不能なAI動作が発生する可能性があります。\n問題が発生した場合はリセットボタンでデフォルトに復元してください。" },
                 { Language.Chinese, "⚠️ 警告：这些是AI内部决策参数。\n不了解的情况下修改可能导致AI行为不可预测。\n出现问题时请使用重置按钮恢复默认值。" }
             },
-            // ★ v3.18.8: 통합 리셋 버튼
             ["ResetAllLogicToDefault"] = new() {
                 { Language.English, "Reset ALL Logic Settings to Default" },
                 { Language.Russian, "Сбросить ВСЕ настройки логики" },
@@ -592,7 +584,6 @@ namespace CompanionAI_v3.Settings
             },
 
             // ═══════════════════════════════════════════════════
-            // 전투 임계값 (Threshold Settings)
             // ═══════════════════════════════════════════════════
             ["ThresholdSettings"] = new() {
                 { Language.English, "Combat Thresholds" },
@@ -794,7 +785,6 @@ namespace CompanionAI_v3.Settings
             },
 
             // ═══════════════════════════════════════════════════
-            // 위협 평가 (Threat Evaluation)
             // ═══════════════════════════════════════════════════
             ["ThreatSettings"] = new() {
                 { Language.English, "Threat Evaluation" },
@@ -888,7 +878,6 @@ namespace CompanionAI_v3.Settings
             },
 
             // ═══════════════════════════════════════════════════
-            // AoE 세부 설정 (확장)
             // ═══════════════════════════════════════════════════
             ["EnemyHitScore"] = new() {
                 { Language.English, "Enemy Hit Score" },
@@ -964,7 +953,6 @@ namespace CompanionAI_v3.Settings
             },
 
             // ═══════════════════════════════════════════════════
-            // 스코어링 가중치 (Scoring Weights)
             // ═══════════════════════════════════════════════════
             ["ScoringSettings"] = new() {
                 { Language.English, "Scoring Weights" },
@@ -1274,7 +1262,6 @@ namespace CompanionAI_v3.Settings
             },
 
             // ═══════════════════════════════════════════════════
-            // 역할별 타겟 가중치 (Role Target Weights)
             // ═══════════════════════════════════════════════════
             ["RoleWeightSettings"] = new() {
                 { Language.English, "Role Target Weights" },
@@ -1356,7 +1343,6 @@ namespace CompanionAI_v3.Settings
             },
 
             // ═══════════════════════════════════════════════════
-            // 무기 로테이션 (Weapon Rotation)
             // ═══════════════════════════════════════════════════
             ["WeaponRotationSettings"] = new() {
                 { Language.English, "Weapon Rotation Settings" },

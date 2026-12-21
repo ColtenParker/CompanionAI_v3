@@ -1,5 +1,5 @@
 // MachineSpirit/Knowledge/KnowledgeIndex.cs
-// ★ v3.70.0: Background Blueprint/Encyclopedia indexing for RAG search
+// Background Blueprint/Encyclopedia indexing for RAG search
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -43,7 +43,7 @@ namespace CompanionAI_v3.MachineSpirit.Knowledge
 
         private static IEnumerator IndexCoroutine()
         {
-            // ★ Wait for game to fully load — BlueprintsCache needs Init() to complete
+            // Wait for game to fully load — BlueprintsCache needs Init() to complete
             Log.MachineSpirit.Debug("[KnowledgeIndex] Waiting for game to finish loading...");
             StatusText = "Waiting for game...";
             yield return new WaitForSeconds(15f);
@@ -67,7 +67,7 @@ namespace CompanionAI_v3.MachineSpirit.Knowledge
             _entries.Clear();
             _indexedCount = 0;
 
-            // ★ Single-pass indexing: iterate all GUIDs once, classify by type
+            // Single-pass indexing: iterate all GUIDs once, classify by type
             // 157K GUIDs × 4 type checks = too slow. Instead: load once, check type.
             var guids = CollectAllGuids();
             _totalEstimate = guids.Count;
@@ -177,7 +177,6 @@ namespace CompanionAI_v3.MachineSpirit.Knowledge
             Log.MachineSpirit.Debug($"[KnowledgeIndex] Indexing complete: {_entries.Count} entries, BM25 ready");
             SaveCache();
 
-            // ★ 지식베이스 준비 완료 — 채팅 노이즈 방지 위해 로그로만 (구 AddSystemMessage 제거)
             Log.MachineSpirit.Debug($"[KnowledgeIndex] Ready — {_entries.Count} entries indexed");
         }
 
@@ -487,7 +486,6 @@ namespace CompanionAI_v3.MachineSpirit.Knowledge
 
             // Heuristic: is this a game knowledge question?
             bool isQuestion = message.Contains("?")
-                || ContainsAny(message, "뭐", "어떻게", "추천", "최적", "비교", "차이", "알려", "설명")
                 || ContainsAny(message, "what", "how", "best", "recommend", "damage", "range",
                     "weapon", "ability", "quest", "enemy", "where", "which", "tell me");
 

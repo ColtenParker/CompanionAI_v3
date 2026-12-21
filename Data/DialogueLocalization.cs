@@ -9,22 +9,13 @@ using CompanionAI_v3.Logging;
 namespace CompanionAI_v3.Data
 {
     /// <summary>
-    /// ★ v3.9.32: 다국어 대사 데이터베이스
-    /// ★ v3.9.34: JSON 외부화 — {ModPath}/Dialogue/ 폴더에서 로드, 하드코딩은 fallback
     ///
-    /// 번역 원칙:
-    /// - 40K 고유명사 원문 유지 (Fenris, Omnissiah, Lex Imperialis, mon-keigh 등)
-    /// - [target], [ally] 플레이스홀더 그대로 유지
-    /// - 캐릭터별 어투/경어 수준 일관 유지
     ///
-    /// JSON 파일 위치: {ModPath}/Dialogue/dialogue_en.json, dialogue_ru.json, dialogue_ja.json
-    /// JSON 구조: { "Abelard": { "Attack": ["line1", "line2"], ... }, ... }
     /// </summary>
     public static class DialogueLocalization
     {
         private const string DialogueFolderName = "Dialogue";
 
-        // ═══ JSON 로드 데이터 (null이면 하드코딩 fallback 사용) ═══
         private static Dictionary<CompanionId, Dictionary<SpeechCategory, string[]>> _loadedEnglish;
         private static Dictionary<CompanionId, Dictionary<SpeechCategory, string[]>> _loadedRussian;
         private static Dictionary<CompanionId, Dictionary<SpeechCategory, string[]>> _loadedJapanese;
@@ -38,7 +29,6 @@ namespace CompanionAI_v3.Data
             [Language.Chinese]  = "dialogue_zh.json",
         };
 
-        /// <summary>현재 언어 설정에 맞는 대사 DB 반환 (JSON 우선, 하드코딩 fallback)</summary>
         public static Dictionary<CompanionId, Dictionary<SpeechCategory, string[]>> GetDatabase(Language lang)
         {
             switch (lang)
@@ -52,7 +42,6 @@ namespace CompanionAI_v3.Data
 
         #region ═══ JSON Load / Export ═══
 
-        /// <summary>Dialogue 폴더 경로 반환 (없으면 생성)</summary>
         private static string GetDialogueFolder(string modPath)
         {
             string folder = Path.Combine(modPath, DialogueFolderName);
@@ -61,10 +50,6 @@ namespace CompanionAI_v3.Data
             return folder;
         }
 
-        /// <summary>
-        /// ★ v3.9.34: 모드 초기화 시 호출 — JSON 대사 파일 로드
-        /// 파일이 없으면 하드코딩 기본값을 JSON으로 내보내기
-        /// </summary>
         public static void LoadFromJson(string modPath)
         {
             if (string.IsNullOrEmpty(modPath)) return;
@@ -90,7 +75,6 @@ namespace CompanionAI_v3.Data
                 }
                 else
                 {
-                    // JSON 파일 없으면 하드코딩 기본값으로 생성
                     ExportLanguage(dialogueFolder, lang);
                     exported++;
                 }
@@ -99,7 +83,6 @@ namespace CompanionAI_v3.Data
             Log.Persistence.Info($"[Dialogue] JSON init complete: {loaded} loaded, {exported} exported ({dialogueFolder})");
         }
 
-        /// <summary>JSON 파일 하나 로드 → Dictionary 변환</summary>
         private static Dictionary<CompanionId, Dictionary<SpeechCategory, string[]>> TryLoadFile(string filePath, Language lang)
         {
             try
@@ -153,7 +136,6 @@ namespace CompanionAI_v3.Data
             }
         }
 
-        /// <summary>로드된 DB를 언어별 필드에 저장</summary>
         private static void SetLoadedDatabase(Language lang, Dictionary<CompanionId, Dictionary<SpeechCategory, string[]>> db)
         {
             switch (lang)
@@ -165,12 +147,10 @@ namespace CompanionAI_v3.Data
             }
         }
 
-        /// <summary>특정 언어의 하드코딩 기본값을 JSON 파일로 내보내기</summary>
         private static void ExportLanguage(string dialogueFolder, Language lang)
         {
             try
             {
-                // 하드코딩 기본값 가져오기
                 Dictionary<CompanionId, Dictionary<SpeechCategory, string[]>> hardcoded;
                 switch (lang)
                 {
@@ -180,7 +160,6 @@ namespace CompanionAI_v3.Data
                     default:               hardcoded = EnglishDialogue;   break;
                 }
 
-                // enum → string 키로 변환 (사람이 읽기 쉽도록)
                 var serializable = new Dictionary<string, Dictionary<string, string[]>>();
                 foreach (var companionKvp in hardcoded)
                 {
@@ -205,9 +184,6 @@ namespace CompanionAI_v3.Data
             }
         }
 
-        /// <summary>
-        /// ★ v3.9.34: JSON에서 다시 로드 (런타임 리로드)
-        /// </summary>
         public static void ReloadFromJson()
         {
             string modPath = Main.ModPath;
@@ -216,7 +192,6 @@ namespace CompanionAI_v3.Data
             string dialogueFolder = Path.Combine(modPath, DialogueFolderName);
             if (!Directory.Exists(dialogueFolder)) return;
 
-            // 기존 로드 데이터 초기화
             _loadedEnglish = null;
             _loadedRussian = null;
             _loadedJapanese = null;

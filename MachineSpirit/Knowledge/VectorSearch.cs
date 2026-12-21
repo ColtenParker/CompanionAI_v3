@@ -1,5 +1,5 @@
 // MachineSpirit/Knowledge/VectorSearch.cs
-// ★ v3.70.0: Vector embedding search via Ollama nomic-embed-text
+// Vector embedding search via Ollama nomic-embed-text
 using System;
 using System.Collections;
 using System.Collections.Generic;
