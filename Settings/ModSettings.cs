@@ -13,11 +13,11 @@ namespace CompanionAI_v3.Settings
     /// </summary>
     public enum Language
     {
-        English,
-        Korean,
-        Russian,
-        Japanese,
-        Chinese
+        // Numbers are what settings.json stores; 1 (formerly Korean) is retired and loads as English.
+        English = 0,
+        Russian = 2,
+        Japanese = 3,
+        Chinese = 4
     }
 
     /// <summary>
@@ -405,7 +405,14 @@ namespace CompanionAI_v3.Settings
         /// <summary>★ v3.20.0: 보관할 최대 전투 리포트 수 (초과 시 오래된 것부터 삭제)</summary>
         public int MaxCombatReports { get; set; } = 10;
 
-        public Language UILanguage { get; set; } = Language.English;
+        private Language _uiLanguage = Language.English;
+
+        /// <summary>Saved UI language; a value no longer offered (the retired Korean option) falls back to English.</summary>
+        public Language UILanguage
+        {
+            get => _uiLanguage;
+            set => _uiLanguage = System.Enum.IsDefined(typeof(Language), value) ? value : Language.English;
+        }
 
         /// <summary>★ v3.50.0: UI 전체 크기 배율 (0.8 ~ 2.5, 기본 1.5)</summary>
         public float UIScale { get; set; } = 1.5f;

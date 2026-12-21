@@ -385,7 +385,6 @@ namespace CompanionAI_v3.UI
                 switch (lang)
                 {
                     case Language.English:  langName = "English";  break;
-                    case Language.Korean:   langName = "한국어";    break;
                     case Language.Russian:  langName = "Русский";  break;
                     case Language.Japanese: langName = "日本語";    break;
                     case Language.Chinese:  langName = "中文";      break;

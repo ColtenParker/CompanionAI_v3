@@ -71,7 +71,7 @@ namespace CompanionAI_v3
             // UMM OnToggle 은 mod 비활성 시에만 호출됨 — 실제 게임 종료 경로는 별도 훅 필요.
             UnityEngine.Application.quitting += OnGameQuitting;
 
-            Log.Engine.Info("CompanionAI v3.0 loaded successfully");
+            Log.Engine.Info("CompanionAI v4.0 loaded successfully");
             return true;
         }
 

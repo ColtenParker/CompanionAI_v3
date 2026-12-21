@@ -57,8 +57,7 @@ namespace CompanionAI_v3.Diagnostics
             _personality.Clear();
 
             var lang = ModSettings.Instance?.UILanguage ?? Language.English;
-            string langCode = lang == Language.Korean ? "ko" :
-                              lang == Language.Japanese ? "ja" :
+            string langCode = lang == Language.Japanese ? "ja" :
                               lang == Language.Russian ? "ru" :
                               lang == Language.Chinese ? "zh" : "en";
 
