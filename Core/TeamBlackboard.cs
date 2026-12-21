@@ -257,6 +257,7 @@ namespace CompanionAI_v3.Core
         public void Clear()
         {
             _unitSituations.Clear();
+            _planMomentum.Clear();
             _unitPlans.Clear();
             SharedTarget = null;
             AverageAllyHP = 100f;
@@ -870,9 +871,6 @@ namespace CompanionAI_v3.Core
             _reservedHealTargets.Clear();
             _reservedMovePositions.Clear();
 
-            // ★ v3.26.0: HeroicAct 우선 유닛 재계산 (라운드마다)
-            _heroicActPriorityComputed = false;
-
             if (tauntCount > 0 || healCount > 0 || posCount > 0)
             {
                 Log.Engine.Debug($"[Blackboard] Reservations cleared: {tauntCount} taunts, {healCount} heals, {posCount} positions");
@@ -907,7 +905,6 @@ namespace CompanionAI_v3.Core
 
         /// <summary>Heroic Act 우선 유닛 ID (null = 미결정)</summary>
         private string _heroicActPriorityUnitId;
-        private bool _heroicActPriorityComputed;
 
         /// <summary>
         /// ★ v3.26.0: Heroic Act 우선 유닛 ID
@@ -917,16 +914,70 @@ namespace CompanionAI_v3.Core
         {
             get
             {
-                if (!_heroicActPriorityComputed)
-                    ComputeHeroicActPriority();
+                // Recomputed on each read: a carry that spends its act mid-round must hand priority on at once.
+                ComputeHeroicActPriority();
                 return _heroicActPriorityUnitId;
             }
+        }
+
+        /// <summary>
+        /// True when another unit holds Heroic Act priority and can still take it. A tank or support (whose Heroic
+        /// Act does least) keeps holding across rounds while the carry is standing and has not spent its own, since
+        /// Momentum usually crosses 175 late in a round and the carry acts early in the next. Anyone else stops
+        /// holding once the carry has acted this round, so the window passes on instead of going unused.
+        /// </summary>
+        public bool IsHeroicActReservedForOther(BaseUnitEntity unit)
+        {
+            string priorityId = HeroicActPriorityUnitId;
+            if (priorityId == null || unit == null || unit.UniqueId == priorityId) return false;
+            if (!_unitSituations.TryGetValue(priorityId, out var carrySit)) return false;
+
+            var carry = carrySit?.Unit;
+            if (carry == null || carry.LifeState.IsDead || !carry.LifeState.IsConscious) return false;
+
+            // A tank or support holds across rounds for a damage-dealing carry, until the carry has had a turn at
+            // Heroic Act Momentum and still not used it (it cannot or will not, so holding longer only wastes it).
+            bool crossRoundHold = IsLowValueHeroicRole(unit) && !IsLowValueHeroicRole(carry)
+                && GetPlanMomentum(carry) < CombatAPI.GetHeroicActThreshold();
+            if (!crossRoundHold && HasActedThisRound(carry)) return false;
+
+            return !CombatAPI.HasSpentHeroicAct(carry);
+        }
+
+        private static bool IsLowValueHeroicRole(BaseUnitEntity unit)
+        {
+            var role = RoleTuning.GetEffectiveRole(unit);
+            return role == AIRole.Tank || role == AIRole.Support;
+        }
+
+        /// <summary>Party Momentum when each unit last planned a turn, so a carry that passed on its window can be detected.</summary>
+        private readonly Dictionary<string, int> _planMomentum = new Dictionary<string, int>();
+
+        public void RecordPlanMomentum(BaseUnitEntity unit, int momentum)
+        {
+            if (unit?.UniqueId == null || momentum < 0) return;
+            _planMomentum[unit.UniqueId] = momentum;
+        }
+
+        private int GetPlanMomentum(BaseUnitEntity unit)
+        {
+            return unit?.UniqueId != null && _planMomentum.TryGetValue(unit.UniqueId, out int m) ? m : -1;
+        }
+
+        private static bool OwnsHeroicAct(BaseUnitEntity unit)
+        {
+            var facts = unit.Abilities?.RawFacts;
+            if (facts == null) return false;
+            foreach (var fact in facts)
+            {
+                if (CombatAPI.IsHeroicActAbility(fact?.Data)) return true;
+            }
+            return false;
         }
 
         /// <summary>캐리 유닛 식별 — 역할 + Heroic Act 보유 기반</summary>
         private void ComputeHeroicActPriority()
         {
-            _heroicActPriorityComputed = true;
             _heroicActPriorityUnitId = null;
 
             string bestId = null;
@@ -935,26 +986,15 @@ namespace CompanionAI_v3.Core
             foreach (var kvp in _unitSituations)
             {
                 var sit = kvp.Value;
-                if (sit?.Unit == null || sit.Unit.LifeState.IsDead) continue;
+                if (sit?.Unit == null || sit.Unit.LifeState.IsDead || !sit.Unit.LifeState.IsConscious) continue;
 
-                // Heroic Act 능력 보유 여부 (사용할 수 있어야 의미)
-                bool hasHeroicAbility = false;
-                if (sit.AvailableBuffs != null)
-                {
-                    foreach (var a in sit.AvailableBuffs)
-                    {
-                        if (AbilityDatabase.IsHeroicAct(a))
-                        {
-                            hasHeroicAbility = true;
-                            break;
-                        }
-                    }
-                }
-                if (!hasHeroicAbility) continue;  // Heroic Act 없으면 후보 제외
+                // Owns a Heroic Act it has not spent yet. Ownership, not current availability: the act only unlocks at
+                // 175 Momentum, so judging by what is usable at round start would never name a carry.
+                if (CombatAPI.HasSpentHeroicAct(sit.Unit) || !OwnsHeroicAct(sit.Unit)) continue;
 
                 // 스코어링: DPS 역할 + HP 충분
                 float score = 0f;
-                var role = RoleDetector.DetectOptimalRole(sit.Unit);
+                var role = RoleTuning.GetEffectiveRole(sit.Unit);
                 if (role == AIRole.DPS) score += 30f;
                 else if (role == AIRole.Overseer) score += 20f;
                 else if (role == AIRole.Tank) score += 5f;

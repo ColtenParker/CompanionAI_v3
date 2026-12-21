@@ -32,6 +32,11 @@ namespace CompanionAI_v3.Diagnostics
         private CombatReport _currentReport;
         private TurnDecisionLog _currentTurn;
 
+        // Units seen in this combat, kept to judge the result when it ends: by then the
+        // game may have left turn-based mode, so the IsInCombat filter no longer works.
+        private readonly HashSet<BaseUnitEntity> _seenAllies = new HashSet<BaseUnitEntity>();
+        private readonly HashSet<BaseUnitEntity> _seenEnemies = new HashSet<BaseUnitEntity>();
+
         public bool IsEnabled => ModSettings.Instance?.EnableCombatReport ?? false;
 
         #endregion
@@ -49,6 +54,8 @@ namespace CompanionAI_v3.Diagnostics
                 Timestamp = DateTime.Now
             };
             _currentTurn = null;
+            _seenAllies.Clear();
+            _seenEnemies.Clear();
 
             // 파티 구성 수집 (전투 중 유닛 목록에서)
             try
@@ -64,20 +71,31 @@ namespace CompanionAI_v3.Diagnostics
                         _currentReport.Party.Add(u.CharacterName);
                 }
             }
-            catch { /* 파티 수집 실패 시 무시 */ }
+            catch (Exception ex) { Log.Diagnostics.Error(ex, "[CombatReport] Party collection failed"); }
+
+            TrackCombatants();
+            foreach (var e in _seenEnemies)
+                _currentReport.InitialEnemies.Add($"{e.CharacterName} ({CombatAPI.GetActualHP(e)}/{CombatAPI.GetActualMaxHP(e)} HP)");
 
             Log.Diagnostics.Info($"[CombatReport] Combat started → ID={id}");
         }
 
-        public void OnCombatEnd(string result)
+        public void OnCombatEnd()
         {
-            if (!IsEnabled) return;
-            if (_currentReport == null) return;
+            if (!IsEnabled || _currentReport == null)
+            {
+                // Reports may have been switched off mid-combat: still drop the unit references.
+                _seenAllies.Clear();
+                _seenEnemies.Clear();
+                return;
+            }
 
             // 마지막 턴 미완료 시 강제 마감
             FinalizeCurrentTurn(0f, 0f);
 
-            _currentReport.Result = result;
+            _currentReport.Result = DetermineResult();
+            _seenAllies.Clear();
+            _seenEnemies.Clear();
             _currentReport.TotalRounds = GetCurrentRound();
 
             CombatReportExporter.Export(_currentReport);
@@ -105,6 +123,7 @@ namespace CompanionAI_v3.Diagnostics
 
             // 다른 유닛으로 전환 시 이전 턴 마감
             FinalizeCurrentTurn(0f, 0f);
+            TrackCombatants();
 
             _currentTurn = new TurnDecisionLog
             {
@@ -258,6 +277,48 @@ namespace CompanionAI_v3.Diagnostics
             // ★ 실시간 기록 — current_combat.json 덮어쓰기 (전투 중 조회 가능)
             CombatReportExporter.ExportLive(_currentReport);
         }
+
+        /// <summary>Adds every unit currently taking part in the turn-based combat to the seen sets.</summary>
+        private void TrackCombatants()
+        {
+            try
+            {
+                if (Game.Instance?.TurnController?.TurnBasedModeActive != true) return;
+                var all = Game.Instance.State?.AllBaseAwakeUnits;
+                if (all == null) return;
+                foreach (var u in all)
+                {
+                    if (u == null || !u.IsInCombat || u.LifeState.IsDead) continue;
+                    if (u.IsPlayerFaction) _seenAllies.Add(u);
+                    else if (u.IsPlayerEnemy) _seenEnemies.Add(u);
+                }
+            }
+            catch (Exception ex) { Log.Diagnostics.Error(ex, "[CombatReport] Combatant tracking failed"); }
+        }
+
+        /// <summary>
+        /// Victory when every enemy seen is dead or down, Defeat when every ally seen is down,
+        /// otherwise the combat ended some other way (reload, cutscene, retreat).
+        /// </summary>
+        private string DetermineResult()
+        {
+            try
+            {
+                bool enemyStanding = _seenEnemies.Any(IsStanding);
+                bool allyStanding = _seenAllies.Any(IsStanding);
+                if (_seenEnemies.Count > 0 && !enemyStanding) return "Victory";
+                if (_seenAllies.Count > 0 && !allyStanding) return "Defeat";
+                return "Ended with enemies standing";
+            }
+            catch (Exception ex)
+            {
+                Log.Diagnostics.Error(ex, "[CombatReport] Result check failed");
+                return "Unknown";
+            }
+        }
+
+        private static bool IsStanding(BaseUnitEntity u) =>
+            u != null && !u.LifeState.IsDead && u.LifeState.IsConscious;
 
         private int GetCurrentRound()
         {

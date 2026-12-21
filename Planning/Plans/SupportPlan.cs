@@ -80,6 +80,10 @@ namespace CompanionAI_v3.Planning.Plans
             // Phase 1.9: abilities with drawbacks, each weighed by its own rule
             actions.AddRange(Planners.DrawbackAbilityPlanner.Plan(situation, ref remainingAP));
 
+            // Heroic Act (party Momentum 175+): the game unlocks it rarely, so take it when it is there.
+            var heroicAction = PlanHeroicAct(situation, ref remainingAP);
+            if (heroicAction != null) actions.Add(heroicAction);
+
             // Phase 2: 아군 힐 (사용자 설정 + Confidence 보정)
             // ★ v3.2.15: TeamBlackboard 기반 힐 대상 선택 (팀 전체 최적화)
             // ★ v3.11.2: Curve 기반 연속 보정 (기존 3단계 계단식 -20/0/+20 대체)

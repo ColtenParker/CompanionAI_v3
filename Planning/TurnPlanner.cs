@@ -58,9 +58,12 @@ namespace CompanionAI_v3.Planning
                 ? $"Auto→{effectiveRole}"
                 : effectiveRole.ToString();
 
+            int momentum = CombatAPI.GetMomentum(situation.Unit);
+            TeamBlackboard.Instance.RecordPlanMomentum(situation.Unit, momentum);
             Log.Planning.Info($"[TurnPlanner] Planning for {situation.Unit.CharacterName} (Role={roleDisplay}): " +
                     $"HP={situation.HPPercent:F0}%, AP={effectiveAP:F1}, MP={situation.CurrentMP:F1}, " +
-                    $"Enemies={situation.Enemies.Count}, Hittable={situation.HittableEnemies.Count}");
+                    $"Enemies={situation.Enemies.Count}, Hittable={situation.HittableEnemies.Count}, " +
+                    $"Momentum={momentum}");
             CombatReportCollector.Instance.LogPhase(
                 $"Plan({roleDisplay}) HP={situation.HPPercent:F0}% AP={effectiveAP:F1} MP={situation.CurrentMP:F1} E={situation.Enemies.Count} H={situation.HittableEnemies.Count}");
 

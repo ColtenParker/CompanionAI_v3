@@ -751,32 +751,18 @@ namespace CompanionAI_v3.Planning.Planners
         /// </summary>
         public static PlannedAction PlanHeroicAct(Situation situation, ref float remainingAP, string roleName, HashSet<string> plannedBuffGuids = null)
         {
-            var heroicAbilities = situation.AvailableBuffs
-                .Where(a => AbilityDatabase.IsHeroicAct(a))
-                .ToList();
-
+            var heroicAbilities = CollectHeroicActs(situation);
             if (heroicAbilities.Count == 0) return null;
 
-            // ★ v3.26.0: 팀 조율 — 캐리 유닛 우선
-            string priorityId = TeamBlackboard.Instance.HeroicActPriorityUnitId;
-            if (priorityId != null && situation.Unit.UniqueId != priorityId)
-            {
-                // 이 유닛은 캐리가 아님 → Heroic Act 억제
-                // 예외: 긴급 상황 또는 전투 말기
-                bool isEmergency = CombatAPI.GetHPPercent(situation.Unit) < Settings.SC.EmergencyHealHP;
-                bool isCleanup = (situation.Enemies?.Count ?? 0) <= Settings.SC.CleanupEnemyCount;
-                if (!isEmergency && !isCleanup)
-                {
-                    if (Main.IsDebugEnabled)
-                        Log.Planning.Debug($"[{roleName}] HeroicAct suppressed (priority={priorityId})");
-                    return null;
-                }
-            }
+            // Only true Heroic Acts wait for the carry; a Desperate Measure filed here is a low-Momentum tool.
+            bool held = IsHeroicActHeld(situation, roleName);
 
             string unitId = situation.Unit.UniqueId;
 
             foreach (var heroic in heroicAbilities)
             {
+                if (held && CombatAPI.IsHeroicActAbility(heroic)) continue;
+
                 // 이미 이 플랜에서 선택된 버프면 스킵
                 string heroicGuid = GetBuffGuid(heroic);
                 if (plannedBuffGuids != null && plannedBuffGuids.Contains(heroicGuid)) continue;
@@ -804,6 +790,54 @@ namespace CompanionAI_v3.Planning.Planners
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Whether this unit should leave the Heroic Act window to the team's carry. An emergency or the last few
+        /// enemies releases the hold. Used by every path that can cast a Heroic Act (PlanHeroicAct, PlanPostAction,
+        /// PlanAllyBuff).
+        /// </summary>
+        internal static bool IsHeroicActHeld(Situation situation, string roleName)
+        {
+            if (!TeamBlackboard.Instance.IsHeroicActReservedForOther(situation.Unit)) return false;
+
+            bool isEmergency = CombatAPI.GetHPPercent(situation.Unit) < Settings.SC.EmergencyHealHP;
+            bool isCleanup = (situation.Enemies?.Count ?? 0) <= Settings.SC.CleanupEnemyCount;
+            if (isEmergency || isCleanup) return false;
+
+            if (Main.IsDebugEnabled)
+                Log.Planning.Debug($"[{roleName}] HeroicAct held for priority unit {TeamBlackboard.Instance.HeroicActPriorityUnitId}");
+            return true;
+        }
+
+        /// <summary>
+        /// A momentum ability this phase should plan: a Heroic Act by the game's own flag, or anything the database
+        /// files under HeroicAct (several Desperate Measures are filed there). Ones the database times as
+        /// PostFirstAction (Daring Breach) are left to the post-action phase, which casts them after the first attack
+        /// where they pay off.
+        /// </summary>
+        public static bool IsHeroicActCandidate(AbilityData ability)
+        {
+            if (ability == null) return false;
+            if (!CombatAPI.IsHeroicActAbility(ability) && !AbilityDatabase.IsHeroicAct(ability)) return false;
+            return AbilityDatabase.GetTiming(ability) != AbilityTiming.PostFirstAction;
+        }
+
+        /// <summary>
+        /// Heroic Acts the unit can use now. Only AvailableBuffs is read: an act the analyzer filed as an attack,
+        /// debuff or positional buff is planned by that list's own phase, and reading it here too would plan it twice.
+        /// </summary>
+        private static List<AbilityData> CollectHeroicActs(Situation situation)
+        {
+            var result = new List<AbilityData>();
+            if (situation.AvailableBuffs == null) return result;
+
+            var seen = new HashSet<string>();
+            foreach (var ability in situation.AvailableBuffs)
+            {
+                if (IsHeroicActCandidate(ability) && seen.Add(GetBuffGuid(ability))) result.Add(ability);
+            }
+            return result;
         }
 
         /// <summary>
@@ -1446,6 +1480,8 @@ namespace CompanionAI_v3.Planning.Planners
             {
                 // RunAndGun은 이미 위에서 처리
                 if (AbilityDatabase.IsRunAndGun(ability)) continue;
+                // A Heroic Act filed as a post-action (Daring Breach) follows the same team hold as the others.
+                if (CombatAPI.IsHeroicActAbility(ability) && IsHeroicActHeld(situation, roleName)) continue;
 
                 float cost = CombatAPI.GetAbilityAPCost(ability);
                 if (cost > remainingAP) continue;

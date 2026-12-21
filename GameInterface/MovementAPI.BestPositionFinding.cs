@@ -782,6 +782,11 @@ namespace CompanionAI_v3.GameInterface
             var targetPos = target.Position;
             var unitPos = unit.Position;
 
+            // A non-Tank meleeing an add should not pick the side that puts it first in the boss's reach.
+            // Attacking the boss itself is a deliberate choice, so no penalty then.
+            var frontline = enemies != null ? BuildFrontlineExposure(unit, enemies) : FrontlineExposureContext.None;
+            if (frontline.Bosses.Contains(target)) frontline = FrontlineExposureContext.None;
+
             // ★ v3.18.18: DamagingAoE 회피 — 안전한 유닛이 AoE 안으로 이동하지 않도록
             bool avoidHazardZones = !CombatAPI.IsUnitInHazardZone(unit);
 
@@ -840,7 +845,8 @@ namespace CompanionAI_v3.GameInterface
                     CanStand = true,
                     APCost = aiCell.Length,
                     DistanceScore = score,
-                    ThreatScore = threatScore
+                    ThreatScore = threatScore,
+                    FrontlineExposurePenalty = GetFrontlineExposurePenalty(frontline, pos)
                 };
 
                 // ★ v3.111.16 Phase C.2: Phase 1-6 방어 축 통합 — HideScore + EnemyTurnThreatSum.
@@ -1006,6 +1012,8 @@ namespace CompanionAI_v3.GameInterface
                 return null;
             }
 
+            var frontline = BuildFrontlineExposure(unit, enemies);
+
             // 적들의 중심점 계산
             Vector3 enemyCenter = Vector3.zero;
             int count = 0;
@@ -1144,7 +1152,8 @@ namespace CompanionAI_v3.GameInterface
                     ThreatScore = destThreatScore + pathThreatScore,
                     // ★ v3.9.02: 아군 분산 유도
                     AllyClusterPenalty = allyClusterPenalty,
-                    EnemyTurnThreatSum = retreatTurnThreat
+                    EnemyTurnThreatSum = retreatTurnThreat,
+                    FrontlineExposurePenalty = GetFrontlineExposurePenalty(frontline, pos)
                 };
 
                 // ★ v3.110.16: ApplyInfluenceScores 제거. Blackboard + PathRisk 직접 호출.

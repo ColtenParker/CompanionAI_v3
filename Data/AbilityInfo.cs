@@ -124,7 +124,7 @@ namespace CompanionAI_v3.Data
         /// <summary>★ v3.7.27: 사역마 전용 능력 - FamiliarAbilities에서만 처리 (MultiTarget 등)</summary>
         FamiliarOnly,
 
-        /// <summary>Never used by the AI on its own: drawbacks it cannot weigh (self-harm, lasting debuffs) or out-of-combat effects (respec)</summary>
+        /// <summary>Never used by the AI on its own: drawbacks it cannot weigh (self-harm, lasting debuffs), out-of-combat effects (respec), or abilities the game casts by itself as part of another one</summary>
         ManualOnly,
 
         /// <summary>Has a drawback: planned only by DrawbackAbilityPlanner / NavigatorComboPlanner, which weigh it</summary>

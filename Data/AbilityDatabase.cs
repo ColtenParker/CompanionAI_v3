@@ -301,6 +301,18 @@ namespace CompanionAI_v3.Data
             { "0994bb2bd5a942de8df25e8476ecf73e", new AbilityInfo("0994bb2bd5a942de8df25e8476ecf73e", "Zealot_Shattering_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous | AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
             { "966fd5ecd9e7431095e94a4506aa73ed", new AbilityInfo("966fd5ecd9e7431095e94a4506aa73ed", "Zealot_Ultimate_Ability", AbilityTiming.HeroicAct, flags: AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
             { "81ab147960504518bc651860e3f731c5", new AbilityInfo("81ab147960504518bc651860e3f731c5", "Zealot_Ultimate_Ability_Desperate", AbilityTiming.DesperateMeasure, flags: AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
+            // Zealot self-buffs (Ardour; Focused Throw readies the next Zealous Throw)
+            { "bde9511b428c4cd9bae433520ee74848", new AbilityInfo("bde9511b428c4cd9bae433520ee74848", "Zealot_Keystone_Ardour_Ability", AbilityTiming.PreAttackBuff) },
+            { "9fd4fbefb64d41e194245fd940cc13d9", new AbilityInfo("9fd4fbefb64d41e194245fd940cc13d9", "Zealot_FocusedThrow_Ability", AbilityTiming.PreAttackBuff) },
+            // Zealot abilities the game casts on its own (from Zealous Throw, Shattering, Striking Wave, the Heroic Act),
+            // never by a button press: the follow-up that hands AP back after a throw, the echo damage, Shattering's
+            // chain and the Heroic Act's after-move strike.
+            { "0990e9c78dc44568a0657909f68d0d38", new AbilityInfo("0990e9c78dc44568a0657909f68d0d38", "Zealot_Keystone_ZealousThrow_MP_Ability", AbilityTiming.ManualOnly) },
+            { "10270e196aaf4e079e54bdeb91ec8b84", new AbilityInfo("10270e196aaf4e079e54bdeb91ec8b84", "Zealot_Keystone_ThunderousEcho_Damage_Ability", AbilityTiming.ManualOnly) },
+            { "0a7e907732d54f76a9b2a4f7a02e3745", new AbilityInfo("0a7e907732d54f76a9b2a4f7a02e3745", "Zealot_Shattering_Echo_Damage_Ability", AbilityTiming.ManualOnly) },
+            { "33da5f6ca967478eacd31236720fc268", new AbilityInfo("33da5f6ca967478eacd31236720fc268", "Zealot_Shattering_Support_Ability", AbilityTiming.ManualOnly) },
+            { "966963c9a539400eabe7b24a7d6ec499", new AbilityInfo("966963c9a539400eabe7b24a7d6ec499", "Zealot_StrikingWave_Echo_Damage_Ability", AbilityTiming.ManualOnly) },
+            { "b4c944d00e614529909f9ad37477fec7", new AbilityInfo("b4c944d00e614529909f9ad37477fec7", "Zealot_Ultimate_AfterMove_Ability", AbilityTiming.ManualOnly) },
             // Crowd control / taunt / marker
             { "37a95446c4e74c77bf46439923527646", new AbilityInfo("37a95446c4e74c77bf46439923527646", "LureAbility", AbilityTiming.Debuff, flags: AbilityFlags.EnemyTarget) },
             { "83ba6c3c742242889a5e7e466f0fe5d5", new AbilityInfo("83ba6c3c742242889a5e7e466f0fe5d5", "Zealot_SacrificeThyself_Ability", AbilityTiming.Taunt, flags: AbilityFlags.SelfTargetOnly) },

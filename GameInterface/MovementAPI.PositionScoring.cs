@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
+using CompanionAI_v3.Logging;
+using CompanionAI_v3.Settings;
 using Kingmaker;
+using Kingmaker.Blueprints.Classes.Experience;
 using Kingmaker.EntitySystem.Entities;
 using Kingmaker.Pathfinding;
 using Kingmaker.View.Covers;
@@ -81,6 +85,12 @@ namespace CompanionAI_v3.GameInterface
             public float EnemyTurnThreatSum { get; set; }
 
             /// <summary>
+            /// Penalty for a non-Tank standing closer to a dangerous melee enemy than every other party member
+            /// (FRONTLINE_EXPOSURE_PENALTY per such enemy), so the boss reaches the Tank first.
+            /// </summary>
+            public float FrontlineExposurePenalty { get; set; }
+
+            /// <summary>
             /// ★ v3.110.22 Phase 4: 적 이동능력 반영 안전거리 점수 (0=근접, 1=모두 안전).
             /// TileScorerPort.GetStayingAwayScore 원본 값. 게임 ProtectionTileScorer 패턴.
             /// </summary>
@@ -140,6 +150,7 @@ namespace CompanionAI_v3.GameInterface
                                        - ExposureScore
                                        + HideScore  // ★ v3.110.19 Phase 1a
                                        - (EnemyTurnThreatSum * 8f)  // ★ v3.110.20 Phase 2
+                                       - FrontlineExposurePenalty
                                        + StayingAwayBonus  // ★ v3.110.22 Phase 4
                                        + AoeHitCountBonus  // ★ v3.116.8 옵션 B: ranged AoE coverage
                                        + PriorityTargetBonus  // ★ v3.116.14 Path C
@@ -205,6 +216,7 @@ namespace CompanionAI_v3.GameInterface
                 (ExposureScore > 0 ? $" [Expo:-{ExposureScore:F1}]" : "") +
                 (HideScore > 0 ? $" [Hide:+{HideScore:F1}]" : "") +
                 (EnemyTurnThreatSum > 0 ? $" [TurnThreat:-{EnemyTurnThreatSum:F1}]" : "") +
+                (FrontlineExposurePenalty > 0 ? $" [Frontline:-{FrontlineExposurePenalty:F1}]" : "") +
                 (StayingAwayBonus > 0 ? $" [StayAway:+{StayingAwayBonus:F1}]" : "");
 
             // Shallow copy — 모든 score field 는 value type. Node/BestAoeAbility 는 게임 객체로 공유 OK.
@@ -220,6 +232,89 @@ namespace CompanionAI_v3.GameInterface
             AttackPosition,
             Retreat,
             RangedAttackPosition
+        }
+
+        /// <summary>Penalty per dangerous melee enemy that would reach this non-Tank first, ahead of every other party member.</summary>
+        public const float FRONTLINE_EXPOSURE_PENALTY = 30f;
+
+        /// <summary>
+        /// Per evaluation pass: the dangerous melee enemies and, for each, the distance (tiles) of the party member
+        /// nearest to it. Built once per pass so scoring a tile is only a distance and a threat lookup.
+        /// Per-pass instance rather than a static list: incremental passes of different units interleave across frames.
+        /// </summary>
+        public sealed class FrontlineExposureContext
+        {
+            /// <summary>Nothing to penalize: Tank, no dangerous melee enemy, or nobody else in the party.</summary>
+            public static readonly FrontlineExposureContext None = new FrontlineExposureContext();
+
+            public readonly List<BaseUnitEntity> Bosses = new List<BaseUnitEntity>();
+            public readonly List<float> PartyNearestTiles = new List<float>();
+        }
+
+        public static FrontlineExposureContext BuildFrontlineExposure(BaseUnitEntity unit, List<BaseUnitEntity> enemies)
+        {
+            if (unit == null || enemies == null) return FrontlineExposureContext.None;
+            try
+            {
+                var context = new FrontlineExposureContext();
+                foreach (var enemy in enemies)
+                {
+                    if (enemy == null || enemy.LifeState.IsDead) continue;
+                    var difficulty = CombatAPI.GetDifficultyType(enemy);
+                    if (difficulty != UnitDifficultyType.MiniBoss && difficulty != UnitDifficultyType.Boss
+                        && difficulty != UnitDifficultyType.ChapterBoss) continue;
+                    if (!CombatAPI.GetWeaponRangeProfile(enemy).IsMelee) continue;
+                    context.Bosses.Add(enemy);
+                }
+                if (context.Bosses.Count == 0) return FrontlineExposureContext.None;
+
+                // The role lookup can run the role detector, so it comes after the cheap checks above.
+                if (CompanionAI_v3.Analysis.RoleTuning.GetEffectiveRole(unit) == AIRole.Tank) return FrontlineExposureContext.None;
+
+                var party = new List<BaseUnitEntity>();
+                foreach (var ally in CombatAPI.GetAllies(unit))
+                {
+                    if (ally == null || ally.LifeState.IsDead || !ally.IsConscious || FamiliarAPI.IsFamiliar(ally)) continue;
+                    party.Add(ally);
+                }
+                if (party.Count == 0) return FrontlineExposureContext.None;
+
+                foreach (var boss in context.Bosses)
+                {
+                    float nearest = float.MaxValue;
+                    foreach (var member in party)
+                    {
+                        float d = CombatAPI.GetDistanceInTiles(member.Position, boss);
+                        if (d < nearest) nearest = d;
+                    }
+                    context.PartyNearestTiles.Add(nearest);
+                }
+                return context;
+            }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, $"[MovementAPI] BuildFrontlineExposure failed for {unit.CharacterName}");
+                return FrontlineExposureContext.None;
+            }
+        }
+
+        /// <summary>
+        /// FRONTLINE_EXPOSURE_PENALTY per dangerous melee enemy that can reach the position next turn while the
+        /// position is closer to it than every other party member. Allocation-free.
+        /// </summary>
+        public static float GetFrontlineExposurePenalty(FrontlineExposureContext context, Vector3 position)
+        {
+            if (context == null || context.Bosses.Count == 0) return 0f;
+
+            float penalty = 0f;
+            for (int i = 0; i < context.Bosses.Count; i++)
+            {
+                var boss = context.Bosses[i];
+                if (CombatAPI.GetDistanceInTiles(position, boss) >= context.PartyNearestTiles[i]) continue;
+                if (CombatAPI.GetEnemyTurnThreatScore(boss, position) < 0.5f) continue;
+                penalty += FRONTLINE_EXPOSURE_PENALTY;
+            }
+            return penalty;
         }
 
         /// <summary>

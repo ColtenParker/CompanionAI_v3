@@ -105,6 +105,10 @@ namespace CompanionAI_v3.Planning
         private const float W_HITTABLE_IMPROVEMENT = 25f;
         // 이동 비용 페널티
         private const float W_MOVE_COST = 5f;
+        // Margin a same-hittable move must clear over attacking from the current tile.
+        private const float W_STAY_MARGIN = 30f;
+        // Hit chance (percent) that counts as a good shot for the two rules above.
+        private const float GOOD_SHOT_HIT_CHANCE = 50f;
         // 공격 가능 기본 보너스
         private const float W_ATTACK_BASE = 30f;
         // ★ v3.9.26: 0.3f → 0.5f — 위치 품질(커버, 거리, 위협)이 MoveToAttack 전략에 더 크게 반영
@@ -446,8 +450,25 @@ namespace CompanionAI_v3.Planning
                 improvementBonus = 0f;  // 중립 (위치 품질로 판단)
             }
 
+            // Once the unit has moved this turn (a retreat, an evacuation), moving again when the current tile already
+            // has a good shot at the chosen target, and the new tile reaches no more enemies, only undoes that move:
+            // Idira retreating before Psychic Shriek, then stepping back in.
+            bool goodShotHere = HasGoodShotAtBestTarget(situation);
+            if (situation.HasMovedThisTurn && goodShotHere && bestPosition.HittableEnemyCount <= currentHittable)
+            {
+                option.IsViable = false;
+                option.Score = -1000f;
+                option.Reason = $"already moved this turn; good shot at {situation.BestTarget?.CharacterName} from here";
+                return option;
+            }
+
             // ★ 대칭화: W_ATTACK_BASE 를 양쪽 옵션에 적용 (이전: Option 0 만 적용 → 비대칭).
             option.Score = hittableScore + W_ATTACK_BASE + improvementBonus + positionQuality + moveCost;
+
+            // As many enemies from a new tile, with a good shot at the chosen target already: the new tile must be
+            // clearly better, or the unit shuffles a tile or two every turn between near-equal spots.
+            if (goodShotHere && bestPosition.HittableEnemyCount == currentHittable)
+                option.Score -= W_STAY_MARGIN;
 
             // ★ v3.24.0: Overwatch 구역 내 이동 페널티
             // 현재 Overwatch 구역 안에 있으면 이동 시 Overwatch 공격 트리거
@@ -464,6 +485,23 @@ namespace CompanionAI_v3.Planning
         }
 
         #endregion
+
+        /// <summary>
+        /// The chosen target is hittable from the current tile with at least GOOD_SHOT_HIT_CHANCE. Powers with no
+        /// weapon (psychic) never roll to hit, so reaching the target is enough for them.
+        /// </summary>
+        private static bool HasGoodShotAtBestTarget(Situation situation)
+        {
+            var target = situation.BestTarget;
+            if (target == null || situation.HittableEnemies == null || !situation.HittableEnemies.Contains(target))
+                return false;
+
+            var attack = situation.PrimaryAttack;
+            if (attack == null || attack.Weapon == null) return true;
+
+            var hitInfo = CombatCache.GetHitChance(attack, situation.Unit, target);
+            return hitInfo == null || hitInfo.HitChance >= GOOD_SHOT_HIT_CHANCE;
+        }
 
         #region Option C: AttackThenRetreat
 

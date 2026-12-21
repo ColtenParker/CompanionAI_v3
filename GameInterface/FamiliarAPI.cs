@@ -298,23 +298,7 @@ namespace CompanionAI_v3.GameInterface
 
             try
             {
-                // MomentumRoot에서 HeroicActBuff 가져오기
-                var momentumRoot = Kingmaker.Blueprints.Root.BlueprintRoot.Instance?.WarhammerRoot?.MomentumRoot;
-                if (momentumRoot == null)
-                {
-                    Log.Engine.Debug("[FamiliarAPI] IsRavenOverchargeActive: MomentumRoot is null");
-                    return false;
-                }
-
-                var heroicActBuff = momentumRoot.HeroicActBuff;
-                if (heroicActBuff == null)
-                {
-                    Log.Engine.Debug("[FamiliarAPI] IsRavenOverchargeActive: HeroicActBuff is null");
-                    return false;
-                }
-
-                // Master의 Facts에 HeroicActBuff가 있는지 확인
-                bool hasOvercharge = master.Facts?.Contains(heroicActBuff) ?? false;
+                bool hasOvercharge = CombatAPI.HasSpentHeroicAct(master);
 
                 if (hasOvercharge)
                 {

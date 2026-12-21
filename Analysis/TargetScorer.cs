@@ -133,6 +133,27 @@ namespace CompanionAI_v3.Analysis
         // ★ v3.110.21 Phase 3: 게임 UnitPartPriorityTarget이 설정한 우선 타겟에 강한 가점.
         private const float PRIORITY_TARGET_BONUS = 40f;
 
+        // ── Boss duty: comparative advantage (ScoreEnemy) ──
+        // Score swing per unit of (relEff - pivot); relEff = damage vs boss / best damage vs lower-tier enemies.
+        private const float BOSS_DUTY_WEIGHT = 60f;
+        // relEff at which the boss and the adds are equally good targets; above it the boss is favoured.
+        private const float BOSS_DUTY_PIVOT = 0.7f;
+        // relEff is clamped so one extreme ratio cannot dominate the rest of the score.
+        private const float BOSS_DUTY_MAX_REL_EFF = 1.5f;
+
+        // ── Feed denial (ScoreEnemy) ──
+        // Bonus (x P(kill)) for killing a unit that an enemy feeder could otherwise devour.
+        private const float FEED_DENY_KILL_BONUS = 30f;
+        // Devour's target condition in the prologue boss brain: allies at or below 70% HP become food.
+        private const float FEED_HP_THRESHOLD = 70f;
+        // Penalty for wounding a healthy unit into feeder range without killing it.
+        private const float FEED_RISK_PENALTY = 25f;
+        // Flat pull toward any unit a living feeder could devour: each meal heals the feeder far more than one
+        // attack on it deals, so emptying its larder comes first for everyone but the tank holding it.
+        private const float FEED_LARDER_BONUS = 25f;
+        // Push away from a feeder that still has food, for the same reason.
+        private const float FEEDER_HAS_FOOD_PENALTY = 40f;
+
         // ── Difficulty (ScoreEnemy) ──
         private const float DIFFICULTY_ELITE = 8f;
         private const float DIFFICULTY_MINIBOSS = 15f;
@@ -367,34 +388,32 @@ namespace CompanionAI_v3.Analysis
                     score += ENEMY_DEBUFF_BONUS * weights.DebuffState;
                 }
 
-                // ★ v3.24.0: Expected Damage Value (EV) 스코어링
-                // 이전: 이산적 hit threshold (-25/-15/+10) + 별도 damage
-                // 변경: hitChance × EstimateDamage / targetHP → 연속 커브 (확률적 기대값)
-                // Phase 4-tune (v3.117.27): evEffectivenessMultiplier 노출 — Difficulty/TurnUrgency 보너스 가중에 사용.
-                //   효과 없는 (사거리 ↑/Cover/저데미지) 적의 Difficulty/Urgency 가산 무력화.
-                float evEffectivenessMultiplier = 1.0f;  // 기본 1.0 (PrimaryAttack 없으면 unaffected)
-                if (situation.PrimaryAttack != null)
+                // Expected Damage Value (EV) 스코어링: hitChance × EstimateDamage / targetHP → 연속 커브.
+                // PrimaryAttack 은 BestTarget 선정 이후에 정해지므로 쓰지 않고, 사이킥 포함 전체 공격 중
+                // 타겟별 최고 기대 데미지(GetBestAttack)를 사용한다.
+                // evEffectivenessMultiplier: Difficulty/TurnUrgency 보너스 가중 — 효과 없는 (사거리 ↑/Cover/저데미지) 적의 가산 무력화.
+                float evEffectivenessMultiplier = 1.0f;  // 기본 1.0 (공격이 없으면 unaffected)
+                var bestAttack = GetBestAttack(situation, target);
+                if (bestAttack != null)
                 {
-                    var hitInfo = CombatCache.GetHitChance(situation.PrimaryAttack, situation.Unit, target);
+                    float expectedDamage = bestAttack.ExpectedDamage;
+                    float evTargetHP = CombatAPI.GetActualHP(target);
+                    float evRatio = expectedDamage / Mathf.Max(evTargetHP, 1f);
+
+                    // evRatio 0    → multiplier 0 (useless to attack)
+                    // evRatio 0.25 → multiplier 0.5
+                    // evRatio 0.5+ → multiplier 1.0 (full bonus)
+                    evEffectivenessMultiplier = Math.Min(1.0f, evRatio * 2f);
+
+                    float evScore = CurvePresets.ExpectedDamageRatio.Evaluate(evRatio);
+                    score += evScore;
+                    if (Main.IsDebugEnabled)
+                        Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: EV={expectedDamage:F0} ({bestAttack.Ability.Name} hit{bestAttack.HitFraction * 100f:F0}%×dmg{bestAttack.Damage:F0}), ratio={evRatio:F2}, score={evScore:F1}");
+
+                    // 히트 롤이 있는 공격만 거리/엄폐 정보가 있다 (사이킥 등 무기 없는 능력은 HitInfo=null)
+                    var hitInfo = bestAttack.HitInfo;
                     if (hitInfo != null)
                     {
-                        // EV 기반 연속 스코어링 (hit threshold 대체)
-                        float estimatedDmgForEV = CombatAPI.EstimateDamage(situation.PrimaryAttack, target);
-                        float hitFraction = hitInfo.HitChance / 100f;
-                        float expectedDamage = hitFraction * estimatedDmgForEV;
-                        float evTargetHP = CombatAPI.GetActualHP(target);
-                        float evRatio = expectedDamage / Mathf.Max(evTargetHP, 1f);
-
-                        // evRatio 0    → multiplier 0 (useless to attack)
-                        // evRatio 0.25 → multiplier 0.5
-                        // evRatio 0.5+ → multiplier 1.0 (full bonus)
-                        evEffectivenessMultiplier = Math.Min(1.0f, evRatio * 2f);
-
-                        float evScore = CurvePresets.ExpectedDamageRatio.Evaluate(evRatio);
-                        score += evScore;
-                        if (Main.IsDebugEnabled)
-                            Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: EV={expectedDamage:F0} (hit{hitInfo.HitChance}%×dmg{estimatedDmgForEV:F0}), ratio={evRatio:F2}, score={evScore:F1}");
-
                         // 최적 거리 보너스 (DistanceFactor >= 1.0) — 포지셔닝 시그널, EV와 독립
                         if (hitInfo.IsInOptimalRange)
                         {
@@ -413,16 +432,12 @@ namespace CompanionAI_v3.Analysis
                             score -= HALF_COVER_PENALTY;
                         }
                     }
-                }
 
-                // ★ v3.24.0: 극저 데미지 감지 (방어구 관통 불가 타겟 회피)
-                if (situation.PrimaryAttack != null)
-                {
-                    float estimatedDmg = CombatAPI.EstimateDamage(situation.PrimaryAttack, target);
-                    if (estimatedDmg < SC.LowDamageThreshold)
+                    // 극저 데미지 감지 (방어구 관통 불가 타겟 회피)
+                    if (bestAttack.Damage < SC.LowDamageThreshold)
                     {
                         score -= SC.LowDamagePenalty;
-                        Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{SC.LowDamagePenalty:F0} low damage ({estimatedDmg:F0} estimated)");
+                        Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{SC.LowDamagePenalty:F0} low damage ({bestAttack.Damage:F0} estimated)");
                     }
                 }
 
@@ -445,7 +460,7 @@ namespace CompanionAI_v3.Analysis
                     score += ENEMY_CASTER_BONUS * weights.SpecialRole;
 
                 // ★ v3.2.15: TeamBlackboard SharedTarget 보너스 (팀 집중 공격)
-                if (TeamBlackboard.Instance.SharedTarget == target)
+                if (TeamBlackboard.Instance.SharedTarget == target && !ConflictsWithBossDuty(target, situation, role))
                 {
                     score += ENEMY_SHARED_TARGET_BONUS;
                     Log.Analysis.Debug($"[TargetScorer] +{ENEMY_SHARED_TARGET_BONUS} SharedTarget: {target.CharacterName}");
@@ -526,8 +541,13 @@ namespace CompanionAI_v3.Analysis
                     Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{bonus:F0} difficulty ({difficultyType}, eff={evEffectivenessMultiplier:F2})");
                 }
 
+                // 보스 담당 (비교우위): 이 유닛의 데미지가 보스에게 잘 먹힐수록 보스 쪽, 방어구에 깎일수록 잡몹 쪽으로.
+                if (role != AIRole.Tank)
+                    score += ScoreBossDuty(target, situation, difficultyType, bestAttack);
+
                 // ★ v3.2.30: 킬 시뮬레이터 확정 킬 보너스 (설정으로 토글 가능)
                 bool useKillSimulator = situation.CharacterSettings?.UseKillSimulator ?? true;
+                KillSimulator.KillSequence confirmedKill = null;
                 if (useKillSimulator)
                 {
                     var killSequence = KillSimulator.FindKillSequence(situation, target);
@@ -580,9 +600,13 @@ namespace CompanionAI_v3.Analysis
                         }
 
                         score += killBonus;
+                        confirmedKill = killSequence;
                         Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{killBonus:F0} ConfirmedKill ({killSequence.Abilities.Count} abilities, {killSequence.TotalDamage:F0} dmg, P(kill)={killSequence.KillProbability:F2})");
                     }
                 }
+
+                // 먹이 차단: 적 중에 아군을 먹어 회복하는 유닛(Devour 류)이 있으면 잡몹은 죽이거나 건드리지 않는다.
+                score += ScoreFeedDenial(target, situation, role, hpPercent, confirmedKill, bestAttack);
 
                 // ★ v3.5.84: AOE 클러스터 보너스 (KillSimulator와 동일 방식)
                 // 타겟 선택 시 AOE 가치 반영 - 클러스터 중심 타겟 우선
@@ -668,6 +692,203 @@ namespace CompanionAI_v3.Analysis
 
             return score;
         }
+
+        #region Best Attack / Boss Duty / Feed Denial
+
+        /// <summary>타겟에 대한 최고 기대 데미지 공격 (명중률 × 예상 데미지)</summary>
+        public sealed class BestAttackEstimate
+        {
+            public AbilityData Ability;
+            /// <summary>히트 롤이 있는 공격의 명중 정보. 사이킥 등 무기 없는 능력은 null (자동 명중).</summary>
+            public CombatAPI.HitChanceInfo HitInfo;
+            public float HitFraction;
+            public float Damage;
+            public float ExpectedDamage => HitFraction * Damage;
+        }
+
+        /// <summary>
+        /// situation.AvailableAttacks 중 타겟 단일 공격의 최고 기대 데미지 (분석당 타겟별 캐시).
+        /// 무기 공격은 CombatCache 명중률, 무기 없는 능력(사이킥)은 게임 UI와 동일하게 100% 로 본다
+        /// (AbilityTargetUIData: weapon == null → 히트 롤 없음, 피해는 ContextActionDealDamage 로 직접 적용).
+        /// 공격이 없으면 null.
+        /// </summary>
+        public static BestAttackEstimate GetBestAttack(Situation situation, BaseUnitEntity target)
+        {
+            if (situation == null || target == null) return null;
+            if (situation.BestAttackByTarget.TryGetValue(target, out var cached)) return cached;
+
+            BestAttackEstimate best = null;
+            var attacks = situation.AvailableAttacks;
+            if (attacks != null)
+            {
+                foreach (var attack in attacks)
+                {
+                    var estimate = EstimateAttack(attack, situation.Unit, target);
+                    if (estimate != null && (best == null || estimate.ExpectedDamage > best.ExpectedDamage))
+                        best = estimate;
+                }
+            }
+
+            situation.BestAttackByTarget[target] = best;
+            return best;
+        }
+
+        private static BestAttackEstimate EstimateAttack(AbilityData attack, BaseUnitEntity caster, BaseUnitEntity target)
+        {
+            if (attack == null) return null;
+
+            try
+            {
+                // 단일 타겟 공격만: 점/범위 AoE 와 위험 AoE 는 타겟 단위 비교에 맞지 않음
+                if (attack.Blueprint?.CanTargetEnemies != true) return null;
+                if (CombatAPI.IsPointTargetAbility(attack) || AbilityDatabase.IsDangerousAoE(attack)) return null;
+
+                CombatAPI.HitChanceInfo hitInfo = null;
+                float hitFraction = 1f;
+                if (attack.Weapon != null)
+                {
+                    hitInfo = CombatCache.GetHitChance(attack, caster, target);
+                    if (hitInfo == null) return null;
+                    hitFraction = hitInfo.HitChance / 100f;
+                }
+
+                return new BestAttackEstimate
+                {
+                    Ability = attack,
+                    HitInfo = hitInfo,
+                    HitFraction = hitFraction,
+                    Damage = CombatAPI.EstimateDamage(attack, target)
+                };
+            }
+            catch (Exception ex)
+            {
+                Log.Analysis.Error(ex, $"[TargetScorer] EstimateAttack failed for {attack.Name}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 보스 담당 보너스. relEff = (보스 대상 최고 기대 데미지) / (하위 등급 적 대상 최고 기대 데미지).
+        /// 하위 등급 적이 없거나 비교 불가면 0.
+        /// </summary>
+        private static float ScoreBossDuty(BaseUnitEntity target, Situation situation,
+            UnitDifficultyType difficultyType, BestAttackEstimate bestAttack)
+        {
+            if (difficultyType < UnitDifficultyType.MiniBoss) return 0f;
+            if (bestAttack == null || situation.Enemies == null) return 0f;
+
+            float bestVsHittable = 0f;
+            float bestVsAny = 0f;
+            bool anyLower = false;
+            bool anyLowerHittable = false;
+            foreach (var enemy in situation.Enemies)
+            {
+                if (enemy == null || enemy == target || enemy.LifeState?.IsDead == true) continue;
+                if (CombatAPI.GetDifficultyType(enemy) >= difficultyType) continue;
+
+                anyLower = true;
+                float expected = GetBestAttack(situation, enemy)?.ExpectedDamage ?? 0f;
+                if (expected > bestVsAny) bestVsAny = expected;
+                if (situation.HittableEnemies?.Contains(enemy) != true) continue;
+
+                anyLowerHittable = true;
+                if (expected > bestVsHittable) bestVsHittable = expected;
+            }
+
+            if (!anyLower) return 0f;
+            float reference = anyLowerHittable ? bestVsHittable : bestVsAny;
+            if (reference <= 0f) return 0f;
+
+            float relEff = Mathf.Clamp(bestAttack.ExpectedDamage / reference, 0f, BOSS_DUTY_MAX_REL_EFF);
+            float bonus = BOSS_DUTY_WEIGHT * (relEff - BOSS_DUTY_PIVOT);
+            if (Main.IsDebugEnabled)
+                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: {bonus:+0;-0} boss duty ({difficultyType}, relEff={relEff:F2} = {bestAttack.ExpectedDamage:F0}/{reference:F0})");
+            return bonus;
+        }
+
+        /// <summary>
+        /// True when the team's shared target is on the wrong side of this unit's boss duty: an add for a unit whose
+        /// damage belongs on the boss, or the boss for a unit whose damage the boss's defences shred. Without this the
+        /// flat shared-target bonus pulls the whole team onto whatever most of it picked, undoing the split.
+        /// Only the top-tier boss and enemies below it are judged; a lesser boss next to a bigger one is left alone.
+        /// </summary>
+        public static bool ConflictsWithBossDuty(BaseUnitEntity target, Situation situation, AIRole role)
+        {
+            if (target == null || situation?.Enemies == null || role == AIRole.Tank) return false;
+            if (IsFeederWithFood(target, situation)) return true;
+
+            BaseUnitEntity boss = null;
+            var bossTier = UnitDifficultyType.MiniBoss;
+            foreach (var enemy in situation.Enemies)
+            {
+                if (enemy == null || enemy.LifeState?.IsDead == true) continue;
+                var tier = CombatAPI.GetDifficultyType(enemy);
+                if (tier < bossTier || (boss != null && tier == bossTier)) continue;
+                boss = enemy;
+                bossTier = tier;
+            }
+            if (boss == null) return false;
+
+            var targetTier = CombatAPI.GetDifficultyType(target);
+            if (target != boss && targetTier >= bossTier) return false;
+
+            float duty = ScoreBossDuty(boss, situation, bossTier, GetBestAttack(situation, boss));
+            return target == boss ? duty < 0f : duty > 0f;
+        }
+
+        /// <summary>A feeder that still has allies to devour.</summary>
+        private static bool IsFeederWithFood(BaseUnitEntity target, Situation situation)
+        {
+            return EnemyFeedDetector.IsFeeder(target) && EnemyFeedDetector.HasFood(target, situation.Enemies);
+        }
+
+        /// <summary>
+        /// Feed denial, when a living enemy can devour its own wounded allies: a confirmed kill on one of those allies
+        /// earns +FEED_DENY_KILL_BONUS × P(kill); a hit that would leave it alive and newly inside the devour
+        /// threshold costs FEED_RISK_PENALTY.
+        /// </summary>
+        private static float ScoreFeedDenial(BaseUnitEntity target, Situation situation, AIRole role, float hpPercent,
+            KillSimulator.KillSequence confirmedKill, BestAttackEstimate bestAttack)
+        {
+            if (EnemyFeedDetector.IsFeeder(target))
+            {
+                if (role == AIRole.Tank || !EnemyFeedDetector.HasFood(target, situation.Enemies)) return 0f;
+                if (Main.IsDebugEnabled)
+                    Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{FEEDER_HAS_FOOD_PENALTY:F0} feeder still has food");
+                return -FEEDER_HAS_FOOD_PENALTY;
+            }
+            if (!EnemyFeedDetector.HasLivingFeeder(situation.Enemies, target)) return 0f;
+
+            float larder = role == AIRole.Tank ? 0f : FEED_LARDER_BONUS;
+
+            if (confirmedKill != null)
+            {
+                float pKill = Math.Max(0.02f, confirmedKill.KillProbability);
+                float killBonus = FEED_DENY_KILL_BONUS * pKill;
+                if (Main.IsDebugEnabled)
+                    Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{killBonus + larder:F0} feed denial (kill before it is devoured, P(kill)={pKill:F2})");
+                return killBonus + larder;
+            }
+
+            if (Main.IsDebugEnabled && larder > 0f)
+                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{larder:F0} feed larder (a feeder could devour it)");
+            if (hpPercent <= FEED_HP_THRESHOLD || bestAttack == null) return larder;
+
+            float hp = CombatAPI.GetActualHP(target);
+            float maxHp = CombatAPI.GetActualMaxHP(target);
+            // Per landed hit, not hit-weighted: the risk is one hit that lands and leaves it alive.
+            float perHit = bestAttack.Damage;
+            if (perHit <= 0f || maxHp <= 0f || perHit >= hp) return larder;
+
+            float afterPercent = (hp - perHit) / maxHp * 100f;
+            if (afterPercent > FEED_HP_THRESHOLD) return larder;
+
+            if (Main.IsDebugEnabled)
+                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{FEED_RISK_PENALTY:F0} feed risk (HP {hpPercent:F0}% -> ~{afterPercent:F0}% without a kill)");
+            return larder - FEED_RISK_PENALTY;
+        }
+
+        #endregion
 
         /// <summary>
         /// Role별 가중치 반환

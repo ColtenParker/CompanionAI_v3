@@ -1816,7 +1816,7 @@ namespace CompanionAI_v3.Core
             _combatBestTurnScore = 0f;
 
             // ★ v3.20.0: [CombatReport] 전투 종료 → 리포트 내보내기
-            CombatReportCollector.Instance.OnCombatEnd("Victory");
+            CombatReportCollector.Instance.OnCombatEnd();
             _turnStates.Clear();
             _currentUnitId = null;
             _lastProcessedRound = -1;  // ★ v3.5.00: 라운드 추적 초기화

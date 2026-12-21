@@ -362,6 +362,7 @@ namespace CompanionAI_v3.GameInterface
             public List<PositionScore> Scores;
             public bool Done;
             public List<PositionScore> Result;
+            public FrontlineExposureContext Frontline;
             public string Callers;
             public long StartTicks;
         }
@@ -405,6 +406,7 @@ namespace CompanionAI_v3.GameInterface
                 ReachableTileCount = reachableTiles.Count,
                 NextTileIndex = 0,
                 Scores = new List<PositionScore>(),
+                Frontline = BuildFrontlineExposure(unit, enemies),
                 Done = false,
                 Callers = callers,
                 StartTicks = Stopwatch.GetTimestamp()
@@ -434,7 +436,7 @@ namespace CompanionAI_v3.GameInterface
                 if (node == null || !cell.IsCanStand)
                     continue;
 
-                var score = EvaluatePosition(state.Unit, node, cell, state.Enemies, state.Goal, state.TargetDistance, state.MinSafeDistance);
+                var score = EvaluatePosition(state.Unit, node, cell, state.Enemies, state.Goal, state.TargetDistance, state.MinSafeDistance, state.Frontline);
                 state.Scores.Add(score);
 
                 // 예산 소진 시 양보 (다음 프레임 재개). 최소 1타일은 진행.
@@ -545,7 +547,8 @@ namespace CompanionAI_v3.GameInterface
             List<BaseUnitEntity> enemies,
             MovementGoal goal,
             float targetDistance = 10f,
-            float minSafeDistance = 5f)
+            float minSafeDistance = 5f,
+            FrontlineExposureContext frontline = null)
         {
             var score = new PositionScore
             {
@@ -639,6 +642,10 @@ namespace CompanionAI_v3.GameInterface
                 turnThreatSum += CombatAPI.GetEnemyTurnThreatScore(enemy, node.Vector3Position);
             }
             score.EnemyTurnThreatSum = turnThreatSum;
+
+            // Single-tile callers (EvaluateCurrentPosition) pass no precomputed context: build it here, once.
+            if (frontline == null) frontline = BuildFrontlineExposure(unit, enemies);
+            score.FrontlineExposurePenalty = GetFrontlineExposurePenalty(frontline, node.Vector3Position);
 
             // ★ v3.110.15: ExposureScore — "이 위치를 공격 가능한 적 수"를 페널티화.
             // hittableFromLos는 대칭 LOS(enemyNode → node) 계산이라 "적→자신 LOS 수"와 동일.

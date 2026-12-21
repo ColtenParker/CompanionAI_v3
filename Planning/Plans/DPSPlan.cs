@@ -716,7 +716,8 @@ namespace CompanionAI_v3.Planning.Plans
 
                 var sharedTarget = TeamBlackboard.Instance.SharedTarget;
                 if (sharedTarget != null && markerTarget != null &&
-                    situation.HittableEnemies.Contains(sharedTarget))
+                    situation.HittableEnemies.Contains(sharedTarget) &&
+                    !TargetScorer.ConflictsWithBossDuty(sharedTarget, situation, Settings.AIRole.DPS))
                 {
                     float bestScore = TargetScorer.ScoreEnemy(markerTarget, situation, Settings.AIRole.DPS);
                     float sharedScore = TargetScorer.ScoreEnemy(sharedTarget, situation, Settings.AIRole.DPS);
@@ -811,7 +812,8 @@ namespace CompanionAI_v3.Planning.Plans
                 // SharedTarget이 10% 이내 열세이면 팀 협력 우선, 아니면 BestTarget 유지
                 var sharedTarget = TeamBlackboard.Instance.SharedTarget;
                 if (sharedTarget != null && situation.HittableEnemies.Contains(sharedTarget) &&
-                    !plannedTargetIds.Contains(sharedTarget.UniqueId))
+                    !plannedTargetIds.Contains(sharedTarget.UniqueId) &&
+                    !TargetScorer.ConflictsWithBossDuty(sharedTarget, situation, AIRole.DPS))
                 {
                     float bestScore = preferTarget != null ?
                         TargetScorer.ScoreEnemy(preferTarget, situation, AIRole.DPS) : 0f;

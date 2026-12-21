@@ -347,6 +347,20 @@ namespace CompanionAI_v3.GameInterface
                     return profile;
                 }
 
+                // A psyker holding a melee weapon whose harmful powers reach far (Idira: Psychic Shriek 12 tiles)
+                // fights from range; profiling her as melee made the AI walk her into the enemy after casting.
+                float psychicRange = isMelee ? FindRangedPsychicAttackRange(unit) : 0f;
+                if (psychicRange > 0f)
+                {
+                    profile.IsMelee = false;
+                    profile.MaxRange = psychicRange;
+                    profile.OptimalRange = 0f;
+                    profile.EffectiveRange = psychicRange;
+                    profile.ClampedMinSafeDistance = Math.Max(1f, psychicRange * AUTO_MINSAFE_RATIO);
+                    profile.MaxRetreatDistance = Math.Max(0f, psychicRange - 1f);
+                    return profile;
+                }
+
                 if (isMelee)
                 {
                     // 근접 무기: 사거리 = AttackRange (보통 2 타일)
@@ -504,6 +518,36 @@ namespace CompanionAI_v3.GameInterface
             }
 
             return (best, bestRadius);
+        }
+
+        /// <summary>Shortest range (tiles) a psychic power must reach to make its caster a ranged fighter.</summary>
+        private const int MIN_RANGED_PSYCHIC_TILES = 6;
+
+        /// <summary>Above this RangeCells means "unlimited", which says nothing about where the caster should stand.</summary>
+        private const int MAX_FINITE_RANGE_TILES = 100;
+
+        /// <summary>
+        /// Longest finite range (tiles) among the unit's harmful enemy-targeting psychic powers that reach at least
+        /// MIN_RANGED_PSYCHIC_TILES, or 0 if it has none.
+        /// </summary>
+        private static float FindRangedPsychicAttackRange(BaseUnitEntity unit)
+        {
+            var facts = unit?.Abilities?.RawFacts;
+            if (facts == null) return 0f;
+
+            int best = 0;
+            foreach (var fact in facts)
+            {
+                var ability = fact?.Data;
+                var bp = ability?.Blueprint;
+                if (bp == null || !bp.CanTargetEnemies || bp.EffectOnEnemy != Kingmaker.UnitLogic.Abilities.Blueprints.AbilityEffectOnUnit.Harmful) continue;
+                if (ability.IsMelee || !IsPsychicAbility(ability)) continue;
+
+                int range = GetAbilityRangeInTiles(ability);
+                if (range < MIN_RANGED_PSYCHIC_TILES || range > MAX_FINITE_RANGE_TILES) continue;
+                if (range > best) best = range;
+            }
+            return best;
         }
 
         /// <summary>

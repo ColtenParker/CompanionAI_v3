@@ -127,6 +127,7 @@ namespace CompanionAI_v3.Diagnostics
                 total_rounds = report.TotalRounds,
                 result = report.Result,
                 party = report.Party,
+                initial_enemies = report.InitialEnemies,
                 turns = turnSummaries,
                 flagged_issues = report.FlaggedIssues,
                 stats = new

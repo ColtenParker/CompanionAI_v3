@@ -35,11 +35,12 @@ namespace CompanionAI_v3.GameInterface
         }
 
         /// <summary>
-        /// 능력이 Heroic Act인지 확인
+        /// The game's own Heroic Act flag. AbilityDatabase can file a Heroic Act under another timing
+        /// (Daring Breach is PostFirstAction there), so code that must find every Heroic Act uses this.
         /// </summary>
         public static bool IsHeroicActAbility(AbilityData ability)
         {
-            return AbilityDatabase.IsHeroicAct(ability);
+            return ability?.Blueprint?.IsHeroicAct == true;
         }
 
         /// <summary>

@@ -215,6 +215,8 @@ namespace CompanionAI_v3.Planning.Plans
                 // 무기 능력(Weapon != null)은 공격 → 아군에게 사용하면 피해를 입힘
                 // 예: 죽음의 환영 (영웅적 행위) = CanTargetFriends이지만 무기 공격 → 아군 즉사
                 if (buff.Weapon != null) continue;
+                // An ally-target Heroic Act (Finest Hour) waits for the team's carry like any other.
+                if (CombatAPI.IsHeroicActAbility(buff) && BuffPlanner.IsHeroicActHeld(situation, RoleName)) continue;
 
                 // ★ v3.7.07 Fix: 실제 사역마에게 성공한 버프만 스킵
                 string buffGuid = buff.Blueprint?.AssetGuid?.ToString();

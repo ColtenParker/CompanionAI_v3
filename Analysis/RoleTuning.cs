@@ -1,4 +1,5 @@
 using CompanionAI_v3.Planning;
+using Kingmaker.EntitySystem.Entities;
 using CompanionAI_v3.Settings;
 
 namespace CompanionAI_v3.Analysis
@@ -16,6 +17,16 @@ namespace CompanionAI_v3.Analysis
             if (role == AIRole.Auto && situation?.Unit != null)
                 role = TurnPlanner.GetCachedRole(situation.Unit.UniqueId);
             return role;
+        }
+
+        /// <summary>Same as the Situation overload, for callers without one; detects the role if none is cached yet.</summary>
+        public static AIRole GetEffectiveRole(BaseUnitEntity unit)
+        {
+            if (unit == null) return AIRole.Auto;
+            var configured = ModSettings.Instance?.GetOrCreateSettings(unit.UniqueId, unit.CharacterName)?.Role ?? AIRole.Auto;
+            if (configured != AIRole.Auto) return configured;
+            var cached = TurnPlanner.GetCachedRole(unit.UniqueId);
+            return cached != AIRole.Auto ? cached : RoleDetector.DetectOptimalRole(unit);
         }
 
         public static bool IsSupport(Situation situation) => GetEffectiveRole(situation) == AIRole.Support;

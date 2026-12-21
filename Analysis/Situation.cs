@@ -304,6 +304,12 @@ namespace CompanionAI_v3.Analysis
         /// <summary>주 공격 능력</summary>
         public AbilityData PrimaryAttack { get; set; }
 
+        /// <summary>
+        /// 타겟별 최고 기대 데미지 공격 캐시 (TargetScorer.GetBestAttack). ScoreEnemy 가 분석당 다수 호출되므로 타겟당 1회만 계산.
+        /// PrimaryAttack 은 BestTarget 선정 이후에 정해지므로 이 캐시가 그 순서 문제를 우회한다.
+        /// </summary>
+        public Dictionary<BaseUnitEntity, TargetScorer.BestAttackEstimate> BestAttackByTarget { get; } = new Dictionary<BaseUnitEntity, TargetScorer.BestAttackEstimate>();
+
         /// <summary>최적 버프</summary>
         public AbilityData BestBuff { get; set; }
 
@@ -505,6 +511,7 @@ namespace CompanionAI_v3.Analysis
             AvailableAoEAttacks.Clear();
             ReloadAbility = null;
             PrimaryAttack = null;
+            BestAttackByTarget.Clear();
             BestBuff = null;
             RunAndGunAbility = null;
             PostFirstActionAbilities.Clear();

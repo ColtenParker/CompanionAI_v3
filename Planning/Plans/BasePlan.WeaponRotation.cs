@@ -77,6 +77,14 @@ namespace CompanionAI_v3.Planning.Plans
 
             if (!altSet.HasWeapons) return false;
 
+            // Nothing is hittable because this turn's weapon attack is spent, not because of
+            // range: the other set shares the cooldown, so switching would only switch back.
+            if (!situation.HasWeaponSwitchBonus && CombatAPI.AreAllWeaponAttacksOnCooldown(situation.Unit))
+            {
+                Log.Planning.Info($"[{RoleName}] ShouldSwitchFirst: weapon attacks on shared cooldown, no swap bonus — not switching");
+                return false;
+            }
+
             // Case 1: 현재 근접 전용 + 적이 먼 거리 + 대체에 원거리 무기
             if (currentSet.HasMeleeWeapon && !currentSet.HasRangedWeapon
                 && altSet.HasRangedWeapon

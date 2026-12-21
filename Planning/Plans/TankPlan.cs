@@ -78,6 +78,10 @@ namespace CompanionAI_v3.Planning.Plans
             // Phase 1.9: abilities with drawbacks, each weighed by its own rule
             actions.AddRange(Planners.DrawbackAbilityPlanner.Plan(situation, ref remainingAP));
 
+            // Heroic Act (party Momentum 175+): the game unlocks it rarely, so take it when it is there.
+            var heroicAction = PlanHeroicAct(situation, ref remainingAP);
+            if (heroicAction != null) actions.Add(heroicAction);
+
             // Phase 2: 방어 자세 (Confidence 기반 결정)
             // ★ v3.11.2: Curve 기반 연속 판단 (기존 confidence < 0.5f 이진 임계값 대체)
             // defenseNeed > 1.0 → 방어 필요 (confidence ~0.5 이하에서 부드럽게 전환)

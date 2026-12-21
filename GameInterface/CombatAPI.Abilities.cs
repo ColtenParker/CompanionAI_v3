@@ -1359,6 +1359,39 @@ namespace CompanionAI_v3.GameInterface
         }
 
         /// <summary>
+        /// True once the unit has cast its Heroic Act or Desperate Measure: the game marks it with HeroicActBuff until
+        /// combat ends (the same buff is the Raven master's Overcharge).
+        /// </summary>
+        public static bool HasSpentHeroicAct(BaseUnitEntity unit)
+        {
+            if (unit == null) return false;
+            var heroicBuff = Kingmaker.Game.Instance?.BlueprintRoot?.WarhammerRoot?.MomentumRoot?.HeroicActBuff;
+            return heroicBuff != null && (unit.Facts?.Contains(heroicBuff) ?? false);
+        }
+
+        /// <summary>Party Momentum a Heroic Act needs (the game's HeroicActThreshold, 175 by default).</summary>
+        public static int GetHeroicActThreshold()
+        {
+            return Kingmaker.Game.Instance?.BlueprintRoot?.WarhammerRoot?.MomentumRoot?.HeroicActThreshold ?? 175;
+        }
+
+        /// <summary>Current Momentum of the unit's momentum group (the party pool for companions), or -1 if it has none.</summary>
+        public static int GetMomentum(BaseUnitEntity unit)
+        {
+            if (unit == null) return -1;
+            try
+            {
+                var group = Kingmaker.Game.Instance?.TurnController?.MomentumController?.GetGroup(unit);
+                return group?.Momentum ?? -1;
+            }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, $"[CombatAPI] GetMomentum failed for {unit.CharacterName}");
+                return -1;
+            }
+        }
+
+        /// <summary>
         /// ★ v3.8.41: 궁극기 타겟 유형 분류 (실제 능력 데이터 기반)
         ///
         /// 실제 궁극기 분석 결과:

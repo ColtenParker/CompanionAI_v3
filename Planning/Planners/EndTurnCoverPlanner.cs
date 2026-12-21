@@ -69,6 +69,7 @@ namespace CompanionAI_v3.Planning.Planners
             for (int i = 0; i < enemies.Count; i++)
                 enemyIsMelee[i] = CombatAPI.GetWeaponRangeProfile(enemies[i]).IsMelee;
             float weaponRange = situation.WeaponRange.EffectiveRange;
+            var frontline = MovementAPI.BuildFrontlineExposure(unit, enemies);
 
             int currentThreats = CountTurnThreats(enemies, unit.Position, enemyIsMelee, out int currentMelee);
             if (currentThreats == 0)
@@ -78,7 +79,7 @@ namespace CompanionAI_v3.Planning.Planners
             }
 
             float currentNearest = NearestEnemyTiles(enemies, unit.Position);
-            float currentScore = Score(unit, currentNode, enemies, currentThreats, currentMelee, weaponRange, 0f, out int currentShootable);
+            float currentScore = Score(unit, currentNode, enemies, currentThreats, currentMelee, weaponRange, 0f, frontline, out int currentShootable);
 
             // Stay where the character can attack next turn without moving (weapon range), unless it is already
             // farther out, and do not step closer than the safe distance. Allowing weapon range + next turn's
@@ -125,7 +126,7 @@ namespace CompanionAI_v3.Planning.Planners
 
                 int threats = CountTurnThreats(enemies, pos, enemyIsMelee, out int melee);
                 float moveTiles = CombatAPI.MetersToTiles(Vector3.Distance(unit.Position, pos));
-                float score = Score(unit, node, enemies, threats, melee, weaponRange, moveTiles, out int shootable);
+                float score = Score(unit, node, enemies, threats, melee, weaponRange, moveTiles, frontline, out int shootable);
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -153,10 +154,12 @@ namespace CompanionAI_v3.Planning.Planners
 
         /// <summary>
         /// Cover from every living enemy (same weights as position scoring), minus enemies able to attack the spot
-        /// next turn (melee heavier), plus enemies the character can shoot from it next turn, minus distance moved.
+        /// next turn (melee heavier), plus enemies the character can shoot from it next turn, minus distance moved,
+        /// minus the frontline exposure penalty (a non-Tank nearest to a dangerous melee enemy).
         /// </summary>
         private static float Score(BaseUnitEntity unit, CustomGridNodeBase node, List<BaseUnitEntity> enemies,
-            int turnThreats, int meleeThreats, float weaponRange, float moveTiles, out int shootable)
+            int turnThreats, int meleeThreats, float weaponRange, float moveTiles,
+            MovementAPI.FrontlineExposureContext frontline, out int shootable)
         {
             var hide = new MovementAPI.PositionScore();
             hide.ApplyHideComponents(TileScorerPort.GetHideScoreComponents(node, unit.SizeRect, enemies));
@@ -166,7 +169,8 @@ namespace CompanionAI_v3.Planning.Planners
                 - rangedThreats * RangedThreatWeight
                 - meleeThreats * MeleeThreatWeight
                 + Mathf.Min(shootable, ShootableCap) * ShootableWeight
-                - moveTiles * MovePenaltyPerTile;
+                - moveTiles * MovePenaltyPerTile
+                - MovementAPI.GetFrontlineExposurePenalty(frontline, node.Vector3Position);
         }
 
         /// <summary>Enemies that can move and attack the position on their next turn (ranged in range, or melee able to reach).</summary>
@@ -176,7 +180,9 @@ namespace CompanionAI_v3.Planning.Planners
             melee = 0;
             for (int i = 0; i < enemies.Count; i++)
             {
-                if (CombatAPI.GetEnemyTurnThreatScore(enemies[i], pos) < 1f) continue;
+                // 1.0 = can attack the spot (counting movement when the game's move data is cached);
+                // 0.5 = the fallback's "can reach it after moving", which is still an attack next turn.
+                if (CombatAPI.GetEnemyTurnThreatScore(enemies[i], pos) < 0.5f) continue;
                 count++;
                 if (enemyIsMelee[i]) melee++;
             }

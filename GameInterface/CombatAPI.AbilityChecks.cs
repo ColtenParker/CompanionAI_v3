@@ -597,6 +597,27 @@ namespace CompanionAI_v3.GameInterface
         }
 
         /// <summary>
+        /// True when the unit has weapon attacks and every one of them is on cooldown. Weapon
+        /// attacks of both hand sets share one cooldown group, so swapping sets cannot bring an
+        /// attack back unless a weapon-swap trigger grants a bonus use.
+        /// </summary>
+        public static bool AreAllWeaponAttacksOnCooldown(BaseUnitEntity unit)
+        {
+            var facts = unit?.Abilities?.RawFacts;
+            if (facts == null) return false;
+
+            bool anyWeaponAttack = false;
+            foreach (var fact in facts)
+            {
+                var ability = fact?.Data;
+                if (ability?.Weapon == null || !IsOffensiveAbility(ability)) continue;
+                anyWeaponAttack = true;
+                if (!IsAbilityOnCooldownWithGroups(ability)) return false;
+            }
+            return anyWeaponAttack;
+        }
+
+        /// <summary>
         /// ★ v3.5.32: 중복 그룹 체크 (쿨다운 체크 없이 그룹 중복만 확인)
         /// 게임 데이터 버그로 일부 능력이 동일 그룹에 중복 등록되어 있음
         /// </summary>

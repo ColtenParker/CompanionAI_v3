@@ -782,7 +782,7 @@ namespace CompanionAI_v3.Analysis
             situation.IsInDanger = CombatAPI.ShouldRetreat(
                 unit,
                 situation.RangePreference,
-                situation.NearestEnemyDistance,
+                situation.NearestEnemyDistanceTiles,
                 situation.MinSafeDistance);
 
             // ★ v3.9.70: 피해를 주는 AoE 구역 감지 (워프 피해, 화염 구역 등)

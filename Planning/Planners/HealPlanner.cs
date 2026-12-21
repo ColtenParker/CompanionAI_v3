@@ -342,7 +342,11 @@ namespace CompanionAI_v3.Planning.Planners
             }
 
             // 2차: 이동 후 치유 시도 (사거리 밖) — PlanMoveToHeal도 _tempHealActions 사용
-            if (remainingMP > 0)
+            // A tank does not walk off its post for a heal unless the ally is in real danger: stepping away frees the
+            // enemy it was holding, and it then spends the rest of the turn walking back.
+            bool tankHoldsPost = RoleTuning.GetEffectiveRole(situation) == Settings.AIRole.Tank
+                && CombatCache.GetHPPercent(woundedAlly) >= SC.EmergencyHealHP;
+            if (remainingMP > 0 && !tankHoldsPost)
             {
                 var moveHeal = PlanMoveToHeal(situation, woundedAlly, ref remainingAP, remainingMP, roleName);
                 if (moveHeal != null) return moveHeal;
