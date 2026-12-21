@@ -436,26 +436,27 @@ namespace CompanionAI_v3.GameInterface
             catch { return 0; }
         }
 
-        public static int GetArmorAbsorption(BaseUnitEntity unit)
-        {
-            try
-            {
-                int equipArmor = unit?.Body?.Armor?.MaybeArmor?.Blueprint?.DamageAbsorption ?? 0;
-                int statBonus = GetStatValue(unit, StatType.DamageAbsorption);
-                return equipArmor + statBonus;
-            }
-            catch { return 0; }
-        }
+        /// <summary>
+        /// The unit's armor absorption as the game computes it (worn armor plus every armor bonus from features,
+        /// buffs and army traits such as natural armor or Warp Creature), via the same rule the game's tooltip uses.
+        /// </summary>
+        public static int GetArmorAbsorption(BaseUnitEntity unit) => CalculateArmor(unit)?.ResultAbsorption ?? 0;
 
-        public static int GetDeflection(BaseUnitEntity unit)
+        /// <summary>The unit's armor deflection as the game computes it; see <see cref="GetArmorAbsorption"/>.</summary>
+        public static int GetDeflection(BaseUnitEntity unit) => CalculateArmor(unit)?.ResultDeflection ?? 0;
+
+        private static RuleCalculateStatsArmor CalculateArmor(BaseUnitEntity unit)
         {
+            if (unit == null) return null;
             try
             {
-                int equipDeflect = unit?.Body?.Armor?.MaybeArmor?.Blueprint?.DamageDeflection ?? 0;
-                int statBonus = GetStatValue(unit, StatType.DamageDeflection);
-                return equipDeflect + statBonus;
+                return Rulebook.Trigger(new RuleCalculateStatsArmor(unit));
             }
-            catch { return 0; }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, $"[CombatAPI] Armor calculation failed for {unit.CharacterName}");
+                return null;
+            }
         }
 
         public static float EstimateCCResistance(BaseUnitEntity target)

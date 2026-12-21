@@ -52,6 +52,13 @@ namespace CompanionAI_v3.GameInterface
                 var caster = ability.Caster as BaseUnitEntity;
                 var targetEntity = target.Entity as BaseUnitEntity;
 
+                if (canTarget && caster != null && targetEntity != null && targetEntity.IsEnemy(caster)
+                    && IsImmuneToAllAppliedEffects(ability, targetEntity))
+                {
+                    reason = "TargetImmuneToEffects";
+                    return false;
+                }
+
                 if (caster != null && targetEntity != null)
                 {
                     var casterNode = caster.CurrentUnwalkableNode;
