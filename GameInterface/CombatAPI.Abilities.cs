@@ -787,6 +787,17 @@ namespace CompanionAI_v3.GameInterface
         /// 2) WarhammerDamageModifier — UnmodifiablePercentDamageModifier=0 or PercentDamageModifier≤-100
         /// 3) WarhammerModifyIncomingAttackDamage — PercentDamageModifier ≤ -100
         /// </summary>
+        /// <summary>
+        /// True when this attacker must not pick the target: the target is immune to the attacker's damage type, or it is
+        /// a feeder the attacker is held back from while it still has food (TargetScorer.RefreshFeedHoldBack).
+        /// </summary>
+        public static bool IsTargetOffLimits(BaseUnitEntity target, BaseUnitEntity attacker)
+        {
+            if (target == null || attacker == null) return false;
+            if (CompanionAI_v3.Analysis.TargetScorer.IsHeldBack(target, attacker)) return true;
+            return IsTargetImmuneToDamage(target, attacker);
+        }
+
         public static bool IsTargetImmuneToDamage(BaseUnitEntity target, BaseUnitEntity attacker)
         {
             if (target == null || attacker == null) return false;

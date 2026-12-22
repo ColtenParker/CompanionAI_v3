@@ -7,7 +7,7 @@ using CompanionAI_v3.Core;
 using CompanionAI_v3.GameInterface;
 using CompanionAI_v3.Logging;
 
-namespace CompanionAI_v3.Planning.Planners
+namespace CompanionAI_v3.Characters.Navigator
 {
     /// <summary>
     /// Navigator debuffs cast before her damage powers (see NavigatorComboPlanner), one per action, each at most once a
@@ -21,9 +21,9 @@ namespace CompanionAI_v3.Planning.Planners
     /// </summary>
     internal static class NavigatorSetupPlanner
     {
-        private const string PointOfCuriosityGuid = "b0d4e6b6b3534497bb21590826c34d13";
-        private const string ZoneOfFearGuid = "d2a3ffe8100b4e7983ca87b2b76a6cc0";
-        private const string WakingNightmareGuid = "3db1b866b28e4256b359b89f45a6f38a";
+        internal const string PointOfCuriosityGuid = "b0d4e6b6b3534497bb21590826c34d13";
+        internal const string ZoneOfFearGuid = "d2a3ffe8100b4e7983ca87b2b76a6cc0";
+        internal const string WakingNightmareGuid = "3db1b866b28e4256b359b89f45a6f38a";
 
         /// <summary>Cells Point of Curiosity moves each affected enemy toward the point (ability text).</summary>
         private const float PullTiles = 3f;

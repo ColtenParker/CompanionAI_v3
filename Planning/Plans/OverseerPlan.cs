@@ -49,9 +49,7 @@ namespace CompanionAI_v3.Planning.Plans
             var earlyReturn = ExecuteCommonEarlyPhases(actions, situation, ref remainingAP);
             if (earlyReturn != null) return earlyReturn;
 
-            if (situation.WeaponRotationAvailable
-                && (!situation.HasHittableEnemies || ShouldSwitchForEffectiveness(situation))
-                && ShouldSwitchFirst(situation))
+            if (WantsWeaponSwitchFirst(situation))
             {
                 var switchActions = PlanWeaponSetRotationAttack(situation, ref remainingAP);
                 if (switchActions.Count > 0)
@@ -746,7 +744,7 @@ namespace CompanionAI_v3.Planning.Plans
             // ══════════════════════════════════════════════════════════════
             // ══════════════════════════════════════════════════════════════
             if (!didPlanAttack && !situation.PrefersRanged && situation.NearestEnemy != null
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 Log.Planning.Info($"[Overseer] Phase 5.6: Trying GapCloser fallback");
                 PlannedAction gcPreMove;
@@ -781,7 +779,7 @@ namespace CompanionAI_v3.Planning.Plans
             // ══════════════════════════════════════════════════════════════
             if (situation.HasPerformedFirstAction || didPlanAttack)
             {
-                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack);
+                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack, actions);
                 if (postAction != null)
                 {
                     actions.Add(postAction);
@@ -867,7 +865,7 @@ namespace CompanionAI_v3.Planning.Plans
                     actions.Add(moveAction);
 
                     if (needsApproach && remainingAP > 0 && situation.NearestEnemy != null
-                        && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                        && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
                     {
                         UnityEngine.Vector3? moveDestination = moveAction.MoveDestination ?? moveAction.Target?.Point;
                         var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);

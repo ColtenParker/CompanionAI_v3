@@ -238,6 +238,18 @@ namespace CompanionAI_v3.Execution
                 }
             }
 
+            BaseUnitEntity scatterIntendedTarget = null;
+            if (action.Type == ActionType.Attack
+                && casterUnit != null && targetUnit != null
+                && (action.AllTargets == null || action.AllTargets.Count == 0)
+                && AoESafetyChecker.TryGetScatterAimPoint(ability, casterUnit, targetUnit, out var scatterAim))
+            {
+                // Straight at the unit the burst would hit allies: aim at the nearby point that spares them.
+                Log.Engine.Info($"[Executor] Scatter aim: {ability.Name} -> {targetUnit.CharacterName} cast at ({scatterAim.x:F1}, {scatterAim.z:F1}) to spare allies");
+                target = new TargetWrapper(scatterAim);
+                scatterIntendedTarget = targetUnit;
+            }
+
             if (action.AllTargets == null || action.AllTargets.Count == 0)
             {
                 string reason;
@@ -248,7 +260,8 @@ namespace CompanionAI_v3.Execution
                 }
             }
 
-            var targetEntity = target.Entity as BaseUnitEntity;
+            // A burst re-aimed at a point still counts as an attack on the unit it was planned against.
+            var targetEntity = target.Entity as BaseUnitEntity ?? scatterIntendedTarget;
             if (action.Type == ActionType.Attack && targetEntity != null)
             {
                 string targetId = targetEntity.UniqueId;
@@ -274,7 +287,7 @@ namespace CompanionAI_v3.Execution
 
             if (action.Type == ActionType.Attack || action.Type == ActionType.Debuff)
             {
-                var cacheTarget = target.Entity as BaseUnitEntity;
+                var cacheTarget = target.Entity as BaseUnitEntity ?? scatterIntendedTarget;
                 if (cacheTarget != null)
                 {
                     CombatCache.InvalidateTarget(cacheTarget);

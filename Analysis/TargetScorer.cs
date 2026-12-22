@@ -242,9 +242,9 @@ namespace CompanionAI_v3.Analysis
             }
             catch { }
 
-            if (CombatAPI.IsTargetImmuneToDamage(target, situation.Unit))
+            if (CombatAPI.IsTargetOffLimits(target, situation.Unit))
             {
-                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: IMMUNE to attacker's damage type — deprioritized");
+                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: off limits (damage-immune or held back) — deprioritized");
                 return UtilityScorer.SCORE_IMPOSSIBLE + 10f;
             }
 
@@ -451,7 +451,7 @@ namespace CompanionAI_v3.Analysis
                     Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{bonus:F0} difficulty ({difficultyType}, eff={evEffectivenessMultiplier:F2})");
                 }
 
-                if (role != AIRole.Tank)
+                if (!IsTankFor(situation, role))
                     score += ScoreBossDuty(target, situation, difficultyType, bestAttack);
 
                 bool useKillSimulator = situation.CharacterSettings?.UseKillSimulator ?? true;
@@ -528,6 +528,27 @@ namespace CompanionAI_v3.Analysis
                             aoeClusterBonus = attackAoEBonus;
                     }
                 }
+                // Extra enemies the game would hit too: the rest of a line's path, or a contour effect such as
+                // Thunderous Echo around the target.
+                if (bestAttack != null)
+                {
+                    var echo = ContourEchoPredictor.Predict(bestAttack.Ability, situation.Unit.Position, situation.Unit, target);
+                    int extra = 0;
+                    if (echo.Valid && !echo.TargetBlocked)
+                    {
+                        // Held-back enemies (a feeder with food) are not worth hitting, so they add nothing.
+                        foreach (var e in echo.ExtraEnemies)
+                            if (!CombatAPI.IsTargetOffLimits(e, situation.Unit)) extra++;
+                    }
+                    if (extra > 0)
+                    {
+                        float echoBonus = extra * ENEMY_AOE_CLUSTER_BONUS;
+                        if (Main.IsDebugEnabled)
+                            Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: {bestAttack.Ability.Name} also hits {extra} more enemies (+{echoBonus:F0} if best)");
+                        if (echoBonus > aoeClusterBonus) aoeClusterBonus = echoBonus;
+                    }
+                }
+
                 if (aoeClusterBonus > 0f)
                 {
                     score += aoeClusterBonus;
@@ -688,7 +709,7 @@ namespace CompanionAI_v3.Analysis
         /// </summary>
         public static bool ConflictsWithBossDuty(BaseUnitEntity target, Situation situation, AIRole role)
         {
-            if (target == null || situation?.Enemies == null || role == AIRole.Tank) return false;
+            if (target == null || situation?.Enemies == null || IsTankFor(situation, role)) return false;
             if (IsFeederWithFood(target, situation)) return true;
 
             BaseUnitEntity boss = null;
@@ -710,6 +731,53 @@ namespace CompanionAI_v3.Analysis
             return target == boss ? duty < 0f : duty > 0f;
         }
 
+
+        /// <summary>
+        /// True for the unit's real role as well as the role it is scored under: SituationAnalyzer scores an Auto unit
+        /// as DPS, which would otherwise send an auto-detected tank off the boss it is holding.
+        /// </summary>
+        private static bool IsTankFor(Situation situation, AIRole role)
+        {
+            return role == AIRole.Tank || RoleTuning.GetEffectiveRole(situation?.Unit) == AIRole.Tank;
+        }
+
+        // Per attacker (UniqueId): feeders it is held back from, as of its latest analysis.
+        private static readonly Dictionary<string, HashSet<BaseUnitEntity>> _heldBack = new Dictionary<string, HashSet<BaseUnitEntity>>();
+
+        /// <summary>
+        /// Works out which feeders this unit must leave alone: a feeder that can still devour an ally is off limits to
+        /// everyone but the tank holding it, so the rest clear its larder first instead of trading blows with it (a
+        /// fragile melee DPS dies there, and every meal heals it more than one attack deals). Called by
+        /// SituationAnalyzer as soon as the enemy list is known, on every analysis, so it follows adds dying mid-turn.
+        /// </summary>
+        public static void RefreshFeedHoldBack(Situation situation)
+        {
+            string key = situation?.Unit?.UniqueId;
+            if (key == null) return;
+            _heldBack.Remove(key);
+            if (situation.Enemies == null) return;
+
+            var role = RoleTuning.GetEffectiveRole(situation.Unit);
+            if (IsTankFor(situation, role)) return;
+
+            HashSet<BaseUnitEntity> held = null;
+            foreach (var enemy in situation.Enemies)
+            {
+                if (enemy == null || enemy.LifeState?.IsDead == true) continue;
+                if (!IsFeederWithFood(enemy, situation)) continue;
+                (held ?? (held = new HashSet<BaseUnitEntity>())).Add(enemy);
+                Log.Analysis.Info($"[TargetScorer] {situation.Unit.CharacterName}: holding off {enemy.CharacterName} until its food is gone (not its tank)");
+            }
+            if (held != null) _heldBack[key] = held;
+        }
+
+        /// <summary>True when the attacker's latest analysis put this feeder off limits (see RefreshFeedHoldBack).</summary>
+        public static bool IsHeldBack(BaseUnitEntity target, BaseUnitEntity attacker)
+        {
+            string key = attacker?.UniqueId;
+            return target != null && key != null && _heldBack.TryGetValue(key, out var held) && held.Contains(target);
+        }
+
         /// <summary>A feeder that still has allies to devour.</summary>
         private static bool IsFeederWithFood(BaseUnitEntity target, Situation situation)
         {
@@ -726,14 +794,15 @@ namespace CompanionAI_v3.Analysis
         {
             if (EnemyFeedDetector.IsFeeder(target))
             {
-                if (role == AIRole.Tank || !EnemyFeedDetector.HasFood(target, situation.Enemies)) return 0f;
+                if (IsTankFor(situation, role) || !EnemyFeedDetector.HasFood(target, situation.Enemies)) return 0f;
                 if (Main.IsDebugEnabled)
                     Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{FEEDER_HAS_FOOD_PENALTY:F0} feeder still has food");
                 return -FEEDER_HAS_FOOD_PENALTY;
             }
             if (!EnemyFeedDetector.HasLivingFeeder(situation.Enemies, target)) return 0f;
 
-            float larder = role == AIRole.Tank ? 0f : FEED_LARDER_BONUS;
+            // The tank holds the feeder; emptying the larder is everyone else's job.
+            float larder = IsTankFor(situation, role) ? 0f : FEED_LARDER_BONUS;
 
             if (confirmedKill != null)
             {

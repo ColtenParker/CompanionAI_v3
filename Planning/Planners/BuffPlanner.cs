@@ -199,7 +199,7 @@ namespace CompanionAI_v3.Planning.Planners
             if (isOffensive)
             {
                 var enemies = situation.Enemies?.Where(e => e != null && e.IsConscious
-                    && !CombatAPI.IsTargetImmuneToDamage(e, situation.Unit)).ToList();
+                    && !CombatAPI.IsTargetOffLimits(e, situation.Unit)).ToList();
                 if (enemies == null || enemies.Count == 0) return null;
 
                 var clusters = ClusterDetector.FindClusters(enemies, radius);
@@ -573,9 +573,9 @@ namespace CompanionAI_v3.Planning.Planners
                         continue;
                     }
                 }
-                else if (situation.NearestEnemy != null)
+                else if (SituationAnalyzer.NearestAllowedEnemy(situation, situation.Unit) is BaseUnitEntity nearestAllowed)
                 {
-                    target = new TargetWrapper(situation.NearestEnemy);
+                    target = new TargetWrapper(nearestAllowed);
                 }
                 else
                 {
@@ -656,6 +656,12 @@ namespace CompanionAI_v3.Planning.Planners
 
                 if (AllyStateCache.HasBuff(situation.Unit, heroic)) continue;
 
+                if (AbilityDatabase.PaysPerAttack(heroic) && !EnoughAttackWork(situation, out string why))
+                {
+                    Log.Planning.Info($"[{roleName}] Heroic Act {heroic.Name} saved: {why}");
+                    continue;
+                }
+
                 var action = BuildUltimateAction(heroic, situation, cost, roleName, "Heroic Act");
                 if (action != null)
                 {
@@ -666,6 +672,30 @@ namespace CompanionAI_v3.Planning.Planners
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// The turn holds more than one finishing shot's work, so a buff that pays per attack is worth casting: two or more
+        /// enemies the unit can hit now (held-back enemies are not hittable), or one its best attack will not kill in one go.
+        /// </summary>
+        private static bool EnoughAttackWork(Situation situation, out string why)
+        {
+            var hittable = situation.HittableEnemies;
+            int count = hittable?.Count ?? 0;
+            if (count >= 2) { why = null; return true; }
+            if (count == 0) { why = "no enemy it can hit"; return false; }
+
+            var target = hittable[0];
+            float best = 0f;
+            foreach (var attack in situation.AvailableAttacks)
+            {
+                float dmg = CombatAPI.EstimateDamage(attack, target);
+                if (dmg > best) best = dmg;
+            }
+            float hp = CombatAPI.GetActualHP(target);
+            if (hp > best) { why = null; return true; }
+            why = $"only {target.CharacterName} to hit and one attack (~{best:F0}) kills it ({hp:F0} HP)";
+            return false;
         }
 
         /// <summary>
@@ -733,8 +763,8 @@ namespace CompanionAI_v3.Planning.Planners
 
                 if (AllyStateCache.HasBuff(target, debuff)) continue;
 
-                // Pull and fear only set up a Navigator cast; NavigatorSetupPlanner uses them when they pay off
-                if (NavigatorSetupPlanner.IsDisplacement(debuff)) continue;
+                // Abilities a class module casts itself (a Navigator's pull and fear set up her cast)
+                if (Characters.CharacterLayer.ReservesAbility(situation.Unit, debuff)) continue;
 
                 var classData = CombatAPI.GetClassificationData(debuff);
                 if (classData != null && (classData.HasHardCC || classData.HasCC))
@@ -1224,6 +1254,64 @@ namespace CompanionAI_v3.Planning.Planners
             return zones;
         }
 
+        /// <summary>
+        /// Run and Gun's payoff is one bonus weapon attack (1 AP cheaper, outside the attack limit), and it leaves the caster
+        /// Winded for 2 rounds. Worth it only if such an attack can follow: an enemy remains, and some available weapon attack
+        /// fits the AP left after it (with the discount) and the ammo left after the attacks already in this plan.
+        /// Reads the unit's weapon attacks directly (see the loop), not the available list.
+        /// </summary>
+        private static bool RunAndGunHasFollowUp(Situation situation, float apAfter, List<PlannedAction> plannedActions)
+        {
+            if (situation.Enemies == null || situation.Enemies.Count == 0) return false;
+
+            // CurrentAmmo is the primary hand's (-1 when that hand holds no ranged weapon): then skip the ammo test (fails open).
+            int ammoLeft = situation.CurrentAmmo;
+            bool trackAmmo = ammoLeft >= 0;
+            if (trackAmmo && plannedActions != null)
+            {
+                foreach (var planned in plannedActions)
+                {
+                    if (planned?.Ability == null) continue;
+                    if (planned.Type == ActionType.Reload)
+                    {
+                        int max = planned.Ability.Weapon?.Blueprint?.WarhammerMaxAmmo ?? -1;
+                        if (max > 0) ammoLeft = max;
+                    }
+                    else if (planned.Type == ActionType.Attack && planned.Ability.IsWeaponAttackThatRequiresAmmo)
+                        ammoLeft -= planned.Ability.AmmoRequired;
+                }
+            }
+
+            // Read the unit's weapon attacks directly: once the turn's first attack is made the game marks the others
+            // unavailable (attack limit), but Run and Gun's bonus attack is outside that limit.
+            foreach (var fact in situation.Unit.Abilities.RawFacts)
+            {
+                var attack = fact?.Data;
+                if (attack == null || attack.Weapon == null || AbilityDatabase.IsReload(attack)) continue;
+                if (trackAmmo && attack.IsWeaponAttackThatRequiresAmmo && AmmoNeededWith(attack, ammoLeft) > ammoLeft) continue;
+                if (Math.Max(0f, CombatAPI.GetEffectiveAPCost(attack) - 1f) > apAfter) continue;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Ammo the attack will need once the weapon holds `ammo` rounds. Mirrors AbilityData.AmmoRequired, which uses the ammo
+        /// held now: a burst takes min(max(ammo, 2), rate of fire) (no cap for weapons holding at most 1), anything else 1,
+        /// plus AdditionalAmmoCost (recovered as AmmoRequired minus the shots at the current ammo).
+        /// </summary>
+        private static int AmmoNeededWith(AbilityData attack, int ammo)
+        {
+            int Shots(int held)
+            {
+                if (!attack.IsBurstAttack) return 1;
+                int cap = attack.Weapon != null && attack.Weapon.Blueprint.WarhammerMaxAmmo > 1 ? Math.Max(held, 2) : int.MaxValue;
+                return Math.Min(cap, attack.RateOfFire);
+            }
+            int extra = attack.AmmoRequired - Shots(attack.Weapon?.CurrentAmmo ?? 0);
+            return Shots(ammo) + Math.Max(0, extra);
+        }
+
         private class ZoneInfo
         {
             public Vector3 Position { get; set; }
@@ -1234,7 +1322,8 @@ namespace CompanionAI_v3.Planning.Planners
             public int LowHPAllyCount { get; set; }
         }
 
-        public static PlannedAction PlanPostAction(Situation situation, ref float remainingAP, string roleName, bool attackPlanned = false)
+        public static PlannedAction PlanPostAction(Situation situation, ref float remainingAP, string roleName, bool attackPlanned = false,
+            List<PlannedAction> plannedActions = null)
         {
             if (!situation.HasPerformedFirstAction && !attackPlanned) return null;
 
@@ -1242,7 +1331,11 @@ namespace CompanionAI_v3.Planning.Planners
             if (runAndGun != null)
             {
                 float ragCost = CombatAPI.GetAbilityAPCost(runAndGun);
-                if (ragCost <= remainingAP)
+                if (ragCost <= remainingAP && !RunAndGunHasFollowUp(situation, remainingAP - ragCost, plannedActions))
+                {
+                    Log.Planning.Info($"[{roleName}] Phase 6: {runAndGun.Name} skipped - no attack could follow it (ammo or AP); its bonus attack would be wasted and the caster Winded");
+                }
+                else if (ragCost <= remainingAP)
                 {
                     var selfTarget = new TargetWrapper(situation.Unit);
                     string reason;

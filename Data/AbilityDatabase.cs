@@ -232,10 +232,7 @@ namespace CompanionAI_v3.Data
             // ── Coverage audit (ability_audit.tsv) ──
             // Never auto-cast (out of combat) / drawback abilities weighed only by DrawbackAbilityPlanner and NavigatorComboPlanner
             { "781913c543fe4a63ba54949f8c990ef5", new AbilityInfo("781913c543fe4a63ba54949f8c990ef5", "Common_Respec_Ability", AbilityTiming.ManualOnly) },
-            { "84927ce321304848a1e3ce85cd69d803", new AbilityInfo("84927ce321304848a1e3ce85cd69d803", "Cassia_Insanity_Ability", AbilityTiming.DrawbackGated) },
-            { "eee557ad43424730967029f9b661ef1e", new AbilityInfo("eee557ad43424730967029f9b661ef1e", "Jae_Insanity_Ability", AbilityTiming.DrawbackGated) },
             { "10c621946e0f42c28207cf2c3425a2c6", new AbilityInfo("10c621946e0f42c28207cf2c3425a2c6", "DarkestHour_Tortures_Insanity_Ability", AbilityTiming.DrawbackGated) },
-            { "494d85f6ee314a5ba31077a3848ec7d0", new AbilityInfo("494d85f6ee314a5ba31077a3848ec7d0", "Idira_Insanity_Ability", AbilityTiming.DrawbackGated) },
             // Overseer commands to Psyber-Raven / Cyber-Eagle / Servo-skull / Cyber-Mastiff: planned only from
             // situation.FamiliarAbilities; otherwise they read as the master's own attacks and buffs
             { "7962a71f962946258a64df9cd4b7c36a", new AbilityInfo("7962a71f962946258a64df9cd4b7c36a", "RavenPet_Concentrate_Ability", AbilityTiming.FamiliarOnly) },
@@ -247,37 +244,14 @@ namespace CompanionAI_v3.Data
             { "1bdeaab7c66c44a09357141ff127f5ba", new AbilityInfo("1bdeaab7c66c44a09357141ff127f5ba", "MastiffPet_Growl_Ability", AbilityTiming.FamiliarOnly) },
             // Abilities that hit every creature in their area, allies included
             { "87be0b4299564f34802f8b339bba05fd", new AbilityInfo("87be0b4299564f34802f8b339bba05fd", "PsychicAssault", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous) },
-            { "bf7ae08a8fdf4132ada27388339fcf89", new AbilityInfo("bf7ae08a8fdf4132ada27388339fcf89", "Zealot_ChainingSweep_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous) },
-            { "1de6126f0cfc404691f49f43d19cc22f", new AbilityInfo("1de6126f0cfc404691f49f43d19cc22f", "Zealot_StrikingWave_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous) },
-            { "e68ac4d106ab4202bcc9f518cbb3b4f2", new AbilityInfo("e68ac4d106ab4202bcc9f518cbb3b4f2", "Zealot_Keystone_ZealousThrow_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous) },
-            // Shattering chains Thunderous Echo from creature to creature within 1 cell: an ally within 2 cells of the
-            // Zealot (adjacent to a hit creature) can be caught. Unchained Punishment hits all adjacent creatures.
-            { "0994bb2bd5a942de8df25e8476ecf73e", new AbilityInfo("0994bb2bd5a942de8df25e8476ecf73e", "Zealot_Shattering_Ability", AbilityTiming.DangerousAoE, flags: AbilityFlags.Dangerous | AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
-            { "966fd5ecd9e7431095e94a4506aa73ed", new AbilityInfo("966fd5ecd9e7431095e94a4506aa73ed", "Zealot_Ultimate_Ability", AbilityTiming.HeroicAct, flags: AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
-            { "81ab147960504518bc651860e3f731c5", new AbilityInfo("81ab147960504518bc651860e3f731c5", "Zealot_Ultimate_Ability_Desperate", AbilityTiming.DesperateMeasure, flags: AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 2) },
-            // Zealot self-buffs (Ardour; Focused Throw readies the next Zealous Throw)
-            { "bde9511b428c4cd9bae433520ee74848", new AbilityInfo("bde9511b428c4cd9bae433520ee74848", "Zealot_Keystone_Ardour_Ability", AbilityTiming.PreAttackBuff) },
-            { "9fd4fbefb64d41e194245fd940cc13d9", new AbilityInfo("9fd4fbefb64d41e194245fd940cc13d9", "Zealot_FocusedThrow_Ability", AbilityTiming.PreAttackBuff) },
-            // Zealot abilities the game casts on its own (from Zealous Throw, Shattering, Striking Wave, the Heroic Act),
-            // never by a button press: the follow-up that hands AP back after a throw, the echo damage, Shattering's
-            // chain and the Heroic Act's after-move strike.
-            { "0990e9c78dc44568a0657909f68d0d38", new AbilityInfo("0990e9c78dc44568a0657909f68d0d38", "Zealot_Keystone_ZealousThrow_MP_Ability", AbilityTiming.ManualOnly) },
-            { "10270e196aaf4e079e54bdeb91ec8b84", new AbilityInfo("10270e196aaf4e079e54bdeb91ec8b84", "Zealot_Keystone_ThunderousEcho_Damage_Ability", AbilityTiming.ManualOnly) },
-            { "0a7e907732d54f76a9b2a4f7a02e3745", new AbilityInfo("0a7e907732d54f76a9b2a4f7a02e3745", "Zealot_Shattering_Echo_Damage_Ability", AbilityTiming.ManualOnly) },
-            { "33da5f6ca967478eacd31236720fc268", new AbilityInfo("33da5f6ca967478eacd31236720fc268", "Zealot_Shattering_Support_Ability", AbilityTiming.ManualOnly) },
-            { "966963c9a539400eabe7b24a7d6ec499", new AbilityInfo("966963c9a539400eabe7b24a7d6ec499", "Zealot_StrikingWave_Echo_Damage_Ability", AbilityTiming.ManualOnly) },
-            { "b4c944d00e614529909f9ad37477fec7", new AbilityInfo("b4c944d00e614529909f9ad37477fec7", "Zealot_Ultimate_AfterMove_Ability", AbilityTiming.ManualOnly) },
+
             // Crowd control / taunt / marker
             { "37a95446c4e74c77bf46439923527646", new AbilityInfo("37a95446c4e74c77bf46439923527646", "LureAbility", AbilityTiming.Debuff, flags: AbilityFlags.EnemyTarget) },
-            { "83ba6c3c742242889a5e7e466f0fe5d5", new AbilityInfo("83ba6c3c742242889a5e7e466f0fe5d5", "Zealot_SacrificeThyself_Ability", AbilityTiming.Taunt, flags: AbilityFlags.SelfTargetOnly) },
             { "e2af8c0124f94ca5b9a8b3f91982908a", new AbilityInfo("e2af8c0124f94ca5b9a8b3f91982908a", "Assassin_Keystone_Ability", AbilityTiming.Marker, flags: AbilityFlags.EnemyTarget) },
             // Second-weapon variants of registered main-hand abilities
             { "fc2a9216b0d94e82a6e280175d47bc50", new AbilityInfo("fc2a9216b0d94e82a6e280175d47bc50", "KillingEdge_SecondHand", AbilityTiming.Finisher, targetHP: 50f, flags: AbilityFlags.EnemyTarget) },
             { "16de22d7b144415f8c80d8294bd6256c", new AbilityInfo("16de22d7b144415f8c80d8294bd6256c", "DeathWhisper_SecondHand", AbilityTiming.Normal, flags: AbilityFlags.EnemyTarget | AbilityFlags.IsWeaponAttack) },
 
-            // Ulfar's Unbridled Ferocity: Go for the Throat on a random creature within 9 cells, ally or enemy, 5 times
-            { "61ec1e422e7d44c19bdddc90be8c7e94", new AbilityInfo("61ec1e422e7d44c19bdddc90be8c7e94", "Ulfar_Insanity_Ability", AbilityTiming.PreAttackBuff,
-                flags: AbilityFlags.SelfTargetOnly, allyHitRadiusTiles: 9) },
 
             // Cyber-Mastiff commands the master gives (the mastiff does the damage). Planned only by the familiar
             // phases (PlanFamiliarApprehend etc.); otherwise they read as the master's own attacks and replace his weapons.
@@ -610,7 +584,7 @@ namespace CompanionAI_v3.Data
 
             { "1ac5c22b5f0c47b380b7205696e8409e", new AbilityInfo("1ac5c22b5f0c47b380b7205696e8409e", "Marksmanship_Desperate", AbilityTiming.HeroicAct, flags: AbilityFlags.SingleUse | AbilityFlags.SelfTargetOnly) },
 
-            { "446277008fe14da194116dc74d804a13", new AbilityInfo("446277008fe14da194116dc74d804a13", "Marksmanship_Heroic", AbilityTiming.HeroicAct, flags: AbilityFlags.SingleUse | AbilityFlags.SelfTargetOnly) },
+            { "446277008fe14da194116dc74d804a13", new AbilityInfo("446277008fe14da194116dc74d804a13", "Marksmanship_Heroic", AbilityTiming.HeroicAct, flags: AbilityFlags.SingleUse | AbilityFlags.SelfTargetOnly | AbilityFlags.PaysPerAttack) },
 
             { "60c599a47ab74425a6bfeb53828db0b0", new AbilityInfo("60c599a47ab74425a6bfeb53828db0b0", "ControlledBurst", AbilityTiming.Normal, flags: AbilityFlags.EnemyTarget | AbilityFlags.IsWeaponAttack) },
 
@@ -715,6 +689,14 @@ namespace CompanionAI_v3.Data
             // keeps the master within familiar range, so the AI never casts it.
             { "f9bdfe87ada64747aa0165adb7d48cef", new AbilityInfo("f9bdfe87ada64747aa0165adb7d48cef", "Consolidation", AbilityTiming.FamiliarOnly, flags: AbilityFlags.SelfTargetOnly) },
         };
+
+        /// <summary>Entries owned by the character layer (class modules, backgrounds, single characters) join the shared table
+        /// here, so every lookup by GUID sees them.</summary>
+        static AbilityDatabase()
+        {
+            foreach (var entry in Characters.CharacterLayer.AbilityEntries())
+                Database[entry.Key] = entry.Value;
+        }
 
         #endregion
 
@@ -1155,6 +1137,13 @@ namespace CompanionAI_v3.Data
 
             var (isDef, _) = AnalyzeBuffEffect(ability);
             return isDef;
+        }
+
+        /// <summary>A self buff whose value is the attacks made under it this turn (AbilityFlags.PaysPerAttack).</summary>
+        public static bool PaysPerAttack(AbilityData ability)
+        {
+            var info = ability == null ? null : GetInfo(ability);
+            return info != null && (info.Flags & AbilityFlags.PaysPerAttack) != 0;
         }
 
         public static bool IsOffensiveBuff(AbilityData ability)

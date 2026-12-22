@@ -42,8 +42,9 @@ namespace CompanionAI_v3.Planning.Planners
                     candidateTargets.Add(hittable);
             }
 
-            if (situation.NearestEnemy != null && !candidateTargets.Contains(situation.NearestEnemy) && !IsExcluded(situation.NearestEnemy, excludeTargetIds))
-                candidateTargets.Add(situation.NearestEnemy);
+            var nearestAllowed = SituationAnalyzer.NearestAllowedEnemy(situation, situation.Unit);
+            if (nearestAllowed != null && !candidateTargets.Contains(nearestAllowed) && !IsExcluded(nearestAllowed, excludeTargetIds))
+                candidateTargets.Add(nearestAllowed);
 
             if (candidateTargets.Count == 0)
             {
@@ -397,9 +398,9 @@ namespace CompanionAI_v3.Planning.Planners
 
             if (effectiveTarget == null) return null;
 
-            if (CombatAPI.IsTargetImmuneToDamage(effectiveTarget, situation.Unit))
+            if (CombatAPI.IsTargetOffLimits(effectiveTarget, situation.Unit))
             {
-                if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PlanPostMoveAttack: {effectiveTarget.CharacterName} is damage-immune, skipping");
+                if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PlanPostMoveAttack: {effectiveTarget.CharacterName} is off limits (damage-immune or held back), skipping");
                 return null;
             }
 
@@ -451,9 +452,29 @@ namespace CompanionAI_v3.Planning.Planners
                 return PlanSelfTargetedAoEAttack(situation, attack, ref remainingAP, roleName);
             }
 
+            // The attack is cast after the move: judge ally safety from the destination, the way the executor will.
+            // SelectBestAttack and IsAoESafeForTarget judge from where the unit stands now.
+            UnityEngine.Vector3 castFrom = moveDestination ?? situation.Unit.Position;
+            if (!AoESafetyChecker.IsAoESafeForUnitTargetFromPosition(attack, castFrom, situation.Unit, effectiveTarget, situation.Allies))
+            {
+                var unsafeAttack = attack;
+                float apLeft = remainingAP;
+                attack = situation.AvailableAttacks.FirstOrDefault(a =>
+                    a != unsafeAttack
+                    && !CombatAPI.IsSelfTargetedAoEAttack(a)
+                    && CombatAPI.GetEffectiveAPCost(a) <= apLeft
+                    && (!moveDestination.HasValue
+                        || CombatAPI.GetDistanceInTiles(castFrom, effectiveTarget) <= CombatAPI.GetAbilityRangeInTiles(a))
+                    && AoESafetyChecker.IsAoESafeForUnitTargetFromPosition(a, castFrom, situation.Unit, effectiveTarget, situation.Allies));
+                Log.Planning.Info($"[{roleName}] PostMoveAttack: {unsafeAttack.Name} -> {effectiveTarget.CharacterName} unsafe from " +
+                    $"{(moveDestination.HasValue ? "destination" : "current position")}; {(attack != null ? $"using {attack.Name}" : "no safe attack")}");
+                if (attack == null) return null;
+            }
+
             if (moveDestination.HasValue)
             {
-                float distFromDest = CombatAPI.MetersToTiles(UnityEngine.Vector3.Distance(moveDestination.Value, effectiveTarget.Position));
+                // Cells to the target's footprint: centre distance puts a large target (Chaos Spawn) out of melee range.
+                float distFromDest = CombatAPI.GetDistanceInTiles(moveDestination.Value, effectiveTarget);
                 float attackRange = CombatAPI.GetAbilityRangeInTiles(attack);
                 if (distFromDest > attackRange)
                 {
@@ -475,7 +496,7 @@ namespace CompanionAI_v3.Planning.Planners
             if (enemies == null || enemies.Count == 0) return null;
 
             return CollectionHelper.MinByWhere(enemies,
-                e => e.IsConscious && !CombatAPI.IsTargetImmuneToDamage(e, attacker),
+                e => e.IsConscious && !CombatAPI.IsTargetOffLimits(e, attacker),
                 e => UnityEngine.Vector3.Distance(position, e.Position));
         }
 
@@ -643,8 +664,9 @@ namespace CompanionAI_v3.Planning.Planners
                     candidateTargets.Add(hittable);
             }
 
-            if (situation.NearestEnemy != null && !candidateTargets.Contains(situation.NearestEnemy) && !IsExcluded(situation.NearestEnemy, excludeTargetIds))
-                candidateTargets.Add(situation.NearestEnemy);
+            var nearestAllowed = SituationAnalyzer.NearestAllowedEnemy(situation, situation.Unit);
+            if (nearestAllowed != null && !candidateTargets.Contains(nearestAllowed) && !IsExcluded(nearestAllowed, excludeTargetIds))
+                candidateTargets.Add(nearestAllowed);
 
             if (candidateTargets.Count == 0) return null;
 
@@ -700,7 +722,7 @@ namespace CompanionAI_v3.Planning.Planners
 
             return hittableLowHP ?? CollectionHelper.MinByWhere(situation.Enemies,
                 e => !e.LifeState.IsDead && CombatCache.GetHPPercent(e) <= threshold
-                     && !CombatAPI.IsTargetImmuneToDamage(e, situation.Unit),
+                     && !CombatAPI.IsTargetOffLimits(e, situation.Unit),
                 e => (float)CombatAPI.GetActualHP(e));
         }
 

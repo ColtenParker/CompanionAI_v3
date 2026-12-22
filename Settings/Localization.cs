@@ -363,20 +363,6 @@ namespace CompanionAI_v3.Settings
                 { Language.Japanese, "敵の移動を予測してより安全な位置を選択します。\n次のターンに敵が移動できる位置を考慮します。" },
                 { Language.Chinese, "预测敌方移动以选择更安全的位置。\n考虑敌人下回合可能移动到的位置。" }
             },
-            // Weapon Set Rotation
-            ["EnableWeaponSetRotation"] = new() {
-                { Language.English, "Enable Weapon Set Rotation" },
-                { Language.Russian, "Ротация комплектов оружия" },
-                { Language.Japanese, "武器セットローテーション" },
-                { Language.Chinese, "启用武器组轮换" }
-            },
-            ["EnableWeaponSetRotationDesc"] = new() {
-                { Language.English, "Use both weapon sets in a single turn.\nSwitches weapons (0 AP) to use attacks from the alternate set.\n⚠️ This feature is under development and may not work as intended." },
-                { Language.Russian, "Использовать оба комплекта оружия за один ход.\nПереключает оружие (0 AP) для атак из альтернативного комплекта.\n⚠️ Эта функция находится в разработке и может работать не так, как задумано." },
-                { Language.Japanese, "1ターンで両方の武器セットを使用します。\n武器切替(0 AP)で代替セットの攻撃を活用します。\n⚠️ この機能は開発中であり、意図した通りに動作しない場合があります。" },
-                { Language.Chinese, "在单回合内使用两套武器组。\n切换武器(0 AP)以使用备用武器组的攻击。\n⚠️ 此功能正在开发中，可能无法按预期工作。" }
-            },
-
             ["TabAdvanced"] = new() {
                 { Language.English, "Advanced" },
                 { Language.Russian, "Дополнительно" },

@@ -5,6 +5,7 @@ using Kingmaker.EntitySystem.Entities;
 using Kingmaker.UnitLogic.Abilities;
 using Kingmaker.UnitLogic.Abilities.Components;
 using Kingmaker.UnitLogic.Buffs.Blueprints;
+using Kingmaker.UnitLogic.FactLogic;
 using Kingmaker.UnitLogic.Mechanics.Actions;
 using CompanionAI_v3.Data;
 using CompanionAI_v3.GameInterface;
@@ -276,7 +277,12 @@ namespace CompanionAI_v3.Core
         }
 
         /// <summary>
-        ///
+        /// True when the buffs this ability applies are already on the unit, so casting it again adds nothing. For a free,
+        /// once-per-combat ability, a buff that stacks by rank (StackingType.Rank, MaxRank above 1) counts only at its maximum
+        /// rank: the one cast costs nothing and adds ranks. Furious Recital re-applies Zeal, which every Ministorum Crusader
+        /// carries from combat start at rank 1 of 100; reading it as "already has" made the free cast (with its momentum) look
+        /// pointless. Everything else keeps the plain presence test: a repeatable free cast (Tactician's Fervour damages its
+        /// caster) or a paid one must not be re-bought every turn.
         /// </summary>
         public static bool HasBuff(BaseUnitEntity unit, AbilityData ability)
         {
@@ -285,21 +291,22 @@ namespace CompanionAI_v3.Core
             var mappings = GetBuffMappings(ability);
             if (mappings == null || mappings.Count == 0) return false;
 
-            if (_initialized && _states.TryGetValue(unit.UniqueId, out var state))
-            {
-                for (int i = 0; i < mappings.Count; i++)
-                {
-                    if (state.ActiveBuffGuids.Contains(mappings[i].BuffBlueprintGuid))
-                        return true;
-                }
-                return false;
-            }
-
             try
             {
+                bool cached = _states.TryGetValue(unit.UniqueId, out var state) && _initialized;
+                bool freeOncePerCombat = CombatAPI.GetEffectiveAPCost(ability) <= 0f
+                    && ability.Blueprint.GetComponent<WarhammerCooldown>()?.UntilEndOfCombat == true;
                 for (int i = 0; i < mappings.Count; i++)
                 {
-                    if (mappings[i].Blueprint != null && unit.Buffs.GetBuff(mappings[i].Blueprint) != null)
+                    var blueprint = mappings[i].Blueprint;
+                    if (blueprint != null && blueprint.Stacking == StackingType.Rank && blueprint.MaxRank > 1 && freeOncePerCombat)
+                    {
+                        var live = unit.Buffs.GetBuff(blueprint);
+                        if (live != null && live.Rank >= blueprint.MaxRank) return true;
+                        continue;
+                    }
+                    if (cached ? state.ActiveBuffGuids.Contains(mappings[i].BuffBlueprintGuid)
+                               : blueprint != null && unit.Buffs.GetBuff(blueprint) != null)
                         return true;
                 }
             }

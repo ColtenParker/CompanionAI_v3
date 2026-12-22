@@ -110,8 +110,7 @@ namespace CompanionAI_v3.Data
         {
             if (unit == null || situation == null) return false;
 
-            var charSettings = situation.CharacterSettings;
-            if (charSettings?.EnableWeaponSetRotation != true) return false;
+            if (!Characters.CharacterLayer.UsesWeaponSets(unit)) return false;
 
             try { if (unit.HasMechadendrites()) return false; }
             catch { }

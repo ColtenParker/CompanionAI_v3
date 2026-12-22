@@ -297,7 +297,9 @@ namespace CompanionAI_v3.Data
                 catch { }
 
                 var usedTargets = new HashSet<BaseUnitEntity> { initialTarget };
-                Vector3 currentPoint = initialTarget.Position;
+                // The game (AbilityDeliverChain.SelectNextTarget) measures every hop from the original target's point,
+                // not from the previous hop, and picks the nearest unused valid unit within Radius cells of it.
+                Vector3 originPoint = initialTarget.Position;
 
                 for (int i = 1; i < maxTargets; i++)
                 {
@@ -309,7 +311,7 @@ namespace CompanionAI_v3.Data
                         if (!ability.IsValidTargetForAttack(unit)) continue;
                         if (!unit.IsInCombat) continue;
 
-                        float dist = (float)unit.DistanceToInCells(currentPoint);
+                        float dist = (float)unit.DistanceToInCells(originPoint);
 
                         if (!CheckChainTarget(ability, deliverChain, unit)) continue;
 
@@ -324,7 +326,6 @@ namespace CompanionAI_v3.Data
 
                     result.Add(nextTarget);
                     usedTargets.Add(nextTarget);
-                    currentPoint = nextTarget.Position;
                 }
 
                 if (Main.IsDebugEnabled)

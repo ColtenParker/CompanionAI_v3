@@ -383,6 +383,7 @@ namespace CompanionAI_v3.GameInterface
             foreach (var enemy in enemies)
             {
                 if (enemy == null || enemy.LifeState.IsDead) continue;
+                if (IsTargetOffLimits(enemy, unit)) continue;
 
                 if (isDangerousAoEPointTarget)
                 {

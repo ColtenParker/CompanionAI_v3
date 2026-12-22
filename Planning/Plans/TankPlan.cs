@@ -40,9 +40,7 @@ namespace CompanionAI_v3.Planning.Plans
             var earlyReturn = ExecuteCommonEarlyPhases(actions, situation, ref remainingAP);
             if (earlyReturn != null) return earlyReturn;
 
-            if (situation.WeaponRotationAvailable
-                && (!situation.HasHittableEnemies || ShouldSwitchForEffectiveness(situation))
-                && ShouldSwitchFirst(situation))
+            if (WantsWeaponSwitchFirst(situation))
             {
                 var switchActions = PlanWeaponSetRotationAttack(situation, ref remainingAP);
                 if (switchActions.Count > 0)
@@ -519,7 +517,7 @@ namespace CompanionAI_v3.Planning.Plans
             // Phase 6: PostFirstAction
             if (situation.HasPerformedFirstAction || didPlanAttack)
             {
-                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack);
+                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack, actions);
                 if (postAction != null)
                 {
                     actions.Add(postAction);
@@ -588,7 +586,7 @@ namespace CompanionAI_v3.Planning.Plans
                     hasMoveInPlan = true;
 
                     if (budget.PostMoveReserved > 0 && situation.NearestEnemy != null
-                        && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                        && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
                     {
                         UnityEngine.Vector3? moveDestination = moveOrGapCloser.MoveDestination ?? moveOrGapCloser.Target?.Point;
                         var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);

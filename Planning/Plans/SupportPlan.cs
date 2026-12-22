@@ -39,9 +39,7 @@ namespace CompanionAI_v3.Planning.Plans
             var earlyReturn = ExecuteCommonEarlyPhases(actions, situation, ref remainingAP);
             if (earlyReturn != null) return earlyReturn;
 
-            if (situation.WeaponRotationAvailable
-                && (!situation.HasHittableEnemies || ShouldSwitchForEffectiveness(situation))
-                && ShouldSwitchFirst(situation))
+            if (WantsWeaponSwitchFirst(situation))
             {
                 var switchActions = PlanWeaponSetRotationAttack(situation, ref remainingAP);
                 if (switchActions.Count > 0)
@@ -127,7 +125,7 @@ namespace CompanionAI_v3.Planning.Plans
             float navigatorReserveAP = 0f;
             if (!CollectionHelper.Any(actions, a => a.Type == ActionType.Move))
             {
-                var opening = Planners.NavigatorComboPlanner.PlanOpening(situation, turnState, ref remainingAP, out float stepInReserve);
+                var opening = Characters.CharacterLayer.PlanOpening(situation, turnState, ref remainingAP, out float stepInReserve);
                 if (opening != null && stepInReserve > 0f)
                 {
                     navigatorStepIn = opening;
@@ -203,7 +201,7 @@ namespace CompanionAI_v3.Planning.Plans
             }
 
             if (situation.NearestEnemy != null
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 var debuffAction = PlanDebuff(situation, situation.NearestEnemy, ref remainingAP);
                 if (debuffAction != null)
@@ -398,7 +396,7 @@ namespace CompanionAI_v3.Planning.Plans
             // Phase 7: PostFirstAction
             if (situation.HasPerformedFirstAction || didPlanAttack)
             {
-                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack);
+                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack, actions);
                 if (postAction != null)
                 {
                     actions.Add(postAction);
@@ -516,7 +514,7 @@ namespace CompanionAI_v3.Planning.Plans
                     hasMoveInPlan = true;
 
                     if (budget.PostMoveReserved > 0 && situation.NearestEnemy != null
-                        && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                        && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
                     {
                         UnityEngine.Vector3? moveDestination = moveOrGapCloser.MoveDestination ?? moveOrGapCloser.Target?.Point;
                         var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);
@@ -653,8 +651,9 @@ namespace CompanionAI_v3.Planning.Plans
                     candidateTargets.Add(hittable);
             }
 
-            if (situation.NearestEnemy != null && !candidateTargets.Contains(situation.NearestEnemy) && !IsExcluded(situation.NearestEnemy, excludeTargetIds))
-                candidateTargets.Add(situation.NearestEnemy);
+            var nearestAllowed = SituationAnalyzer.NearestAllowedEnemy(situation, situation.Unit);
+            if (nearestAllowed != null && !candidateTargets.Contains(nearestAllowed) && !IsExcluded(nearestAllowed, excludeTargetIds))
+                candidateTargets.Add(nearestAllowed);
 
             if (candidateTargets.Count == 0) return null;
 

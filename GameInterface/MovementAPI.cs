@@ -26,6 +26,7 @@ namespace CompanionAI_v3.GameInterface
         private const float WEIGHT_AOO = 100f;
         private const float WEIGHT_AOE_ENTRY = 80f;
         private const float WEIGHT_DAMAGING_AOE_STEP = 60f;
+        private const float DAMAGING_STEP_DETOUR_METERS = 3f;
 
         #endregion
 
@@ -130,7 +131,7 @@ namespace CompanionAI_v3.GameInterface
 
             score.ThreatScore += CalculateThreatScore(unit, score.Node);
             score.AllyClusterPenalty = CalculateAllyClusterPenalty(score.Position, unit);
-            ApplyBlackboardScores(score, score.Position, role);
+            ApplyBlackboardScores(score, score.Position, role, unit);
 
             var primaryAttack = CombatAPI.FindAnyAttackAbility(unit, CombatAPI.GetRangePreference(unit));
             if (primaryAttack == null)

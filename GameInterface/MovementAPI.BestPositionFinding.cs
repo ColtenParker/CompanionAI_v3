@@ -174,14 +174,14 @@ namespace CompanionAI_v3.GameInterface
 
                 score.AllyClusterPenalty = CalculateAllyClusterPenalty(score.Position, unit);
 
-                ApplyBlackboardScores(score, score.Position, role);
+                ApplyBlackboardScores(score, score.Position, role, unit);
 
                 tiles.TryGetValue(score.Node, out var originalTile);
 
                 if (originalTile.Node != null)
                 {
                     score.PathRiskScore = EvaluatePathRiskAi(
-                        unit, unit.Position, score.Node, originalTile);
+                        unit, unit.Position, score.Node, originalTile, tiles);
                 }
                 else
                 {
@@ -360,8 +360,8 @@ namespace CompanionAI_v3.GameInterface
 
             // AoE coverage is the expensive part of the score (a pattern per cell x ability x aim), so it is scored
             // only where it can change the result. Tier membership does not depend on it, so only the first
-            // non-empty tier competes. Within it, cells are scored best first; the bonus is at most 12 per extra
-            // enemy hit, so once a cell's score plus that maximum is below the best scored total, no remaining cell
+            // non-empty tier competes. Within it, cells are scored best first; the bonus is at most
+            // MaxCoverageBonus, so once a cell's score plus that maximum is below the best scored total, no remaining cell
             // can win. The selection below therefore picks the same cell as scoring every cell would.
             if (rangedAoEAbilities != null && enemies != null)
             {
@@ -374,7 +374,7 @@ namespace CompanionAI_v3.GameInterface
                 if (competing != null)
                 {
                     int enemyCount = enemies.Count(e => e != null);  // the pattern count is over this whole list
-                    float maxCoverageBonus = Math.Max(0, enemyCount - 1) * 12f;
+                    float maxCoverageBonus = MaxCoverageBonus(enemyCount, rangedAoEAbilities.Any(IsSpreadShot));
                     float bestTotal = float.MinValue;
                     foreach (var cell in scores.Where(sc => sc != null && competing(sc)).OrderByDescending(sc => sc.TotalScore).ToList())
                     {
@@ -502,6 +502,53 @@ namespace CompanionAI_v3.GameInterface
         /// Ranged AoE coverage bonus for one cell (and the LowHPTargetBonus discount when every AoE aim from it
         /// would hit an ally). Scored only for cells that can still win the selection, see FindRangedAttackPositionSync.
         /// </summary>
+        private const float AoeBonusPerExtraEnemy = 12f;
+
+        /// <summary>Worth of a burst that is safe from a cell even when it hits no second enemy, in extra enemies:
+        /// lets the caster prefer a cell where an ally is out of the spread over an otherwise equal one.</summary>
+        private const float SafeSpreadShotValue = 0.35f;
+
+        /// <summary>Upper bound of the coverage bonus for one cell, used to stop scoring cells that cannot win.</summary>
+        private static float MaxCoverageBonus(int enemyCount, bool anySpreadShot) =>
+            (Math.Max(0, enemyCount - 1) + (anySpreadShot ? SafeSpreadShotValue : 0f)) * AoeBonusPerExtraEnemy;
+
+        /// <summary>Ranged burst and scatter shots without an area pattern: scored with ScatterShotPredictor.</summary>
+        private static bool IsSpreadShot(AbilityData ability) =>
+            ScatterShotPredictor.AppliesTo(ability) && CombatAPI.GetAoERadius(ability) <= 0;
+
+        /// <summary>
+        /// Best burst from this cell at one of the nearest enemies, valued by the game's spread lines and
+        /// overpenetration: the expected damage it puts on enemies other than the target, in units of the damage
+        /// it puts on the target, plus a little for being safe at all. An aim whose bullets would reach allies
+        /// counts for nothing (when friendly-fire avoidance is on). Only the straight aim is judged here; the
+        /// executor may still find an edge aim from the cell the caster ends up in.
+        /// </summary>
+        private static (float bonus, int splash, bool blocked) ScoreSpreadShot(AbilityData ability, BaseUnitEntity unit,
+            Vector3 position, List<BaseUnitEntity> nearestEnemies, int candidateCount, int enemyTotal, bool checkAllies)
+        {
+            float bestValue = 0f;
+            int bestSplash = 0;
+            bool anySafe = false, anyUnsafe = false;
+            for (int ci = 0; ci < candidateCount; ci++)
+            {
+                var forecast = ScatterShotPredictor.ForUnitTarget(ability, unit, position, nearestEnemies[ci]);
+                if (!forecast.Valid || forecast.TargetHits < 0.5f) continue;
+                if (checkAllies && !forecast.IsSafe)
+                {
+                    anyUnsafe = true;
+                    continue;
+                }
+                anySafe = true;
+                float extra = Math.Min(Math.Max(0, enemyTotal - 1),
+                    (forecast.EnemyHits - forecast.TargetHits) / Math.Max(forecast.TargetHits, 0.5f));
+                float value = extra + SafeSpreadShotValue;
+                if (value <= bestValue) continue;
+                bestValue = value;
+                bestSplash = 1 + (int)Math.Round(extra);
+            }
+            return (bestValue * AoeBonusPerExtraEnemy, bestSplash, anyUnsafe && !anySafe);
+        }
+
         private static void ScoreRangedAoECoverage(PositionScore score, BaseUnitEntity unit, List<BaseUnitEntity> enemies,
             List<BaseUnitEntity> allies, List<AbilityData> rangedAoEAbilities, List<CombatAPI.PatternInfo> rangedAoEPatternInfos)
         {
@@ -521,8 +568,10 @@ namespace CompanionAI_v3.GameInterface
                     int candidateCount = Math.Min(3, aliveEnemies.Count);
 
                     int maxAoeCount = 0;
+                    float bestBonus = 0f;
                     AbilityData bestAoeAbility = null;
                     int unsafeBlockedAbilities = 0;
+                    int enemyTotal = aliveEnemies.Count;
 
                     // The ally-safety check and the pattern count both build the ability's pattern, which is
                     // the expensive part of this search (hundreds of cells x abilities x candidates). Each is
@@ -534,6 +583,20 @@ namespace CompanionAI_v3.GameInterface
                     bool needSafeAim = score.LowHPTargetBonus > 0;
                     for (int ai = 0; ai < rangedAoEAbilities.Count; ai++)
                     {
+                        if (IsSpreadShot(rangedAoEAbilities[ai]))
+                        {
+                            var spread = ScoreSpreadShot(rangedAoEAbilities[ai], unit, score.Position, aliveEnemies,
+                                candidateCount, enemyTotal, allies != null && AoESafetyChecker.AvoidsFriendlyFire(unit));
+                            if (spread.blocked) unsafeBlockedAbilities++;
+                            if (spread.bonus > bestBonus)
+                            {
+                                bestBonus = spread.bonus;
+                                maxAoeCount = spread.splash;
+                                bestAoeAbility = rangedAoEAbilities[ai];
+                            }
+                            continue;
+                        }
+
                         int abilityMaxCount = 0;
                         bool foundSafeForAbility = false;
                         bool foundUnsafeForAbility = false;
@@ -561,15 +624,16 @@ namespace CompanionAI_v3.GameInterface
                         }
 
                         if (foundUnsafeForAbility && !foundSafeForAbility) unsafeBlockedAbilities++;
-                        if (abilityMaxCount > maxAoeCount)
+                        float abilityBonus = abilityMaxCount >= 2 ? (abilityMaxCount - 1) * AoeBonusPerExtraEnemy : 0f;
+                        if (abilityBonus > bestBonus)
                         {
+                            bestBonus = abilityBonus;
                             maxAoeCount = abilityMaxCount;
                             bestAoeAbility = rangedAoEAbilities[ai];
                         }
                     }
 
-                    if (maxAoeCount >= 2)
-                        score.AoeHitCountBonus = (maxAoeCount - 1) * 12f;
+                    score.AoeHitCountBonus = bestBonus;
                     score.BestAoeAbility = bestAoeAbility;
                     score.BestAoeSplash = maxAoeCount;
                     score.AoeUnsafeBlockedCount = unsafeBlockedAbilities;
@@ -639,6 +703,9 @@ namespace CompanionAI_v3.GameInterface
             var frontline = enemies != null ? BuildFrontlineExposure(unit, enemies) : FrontlineExposureContext.None;
             if (frontline.Bosses.Contains(target)) frontline = FrontlineExposureContext.None;
 
+            // Stay out of teammates' bursts at this target: a melee unit in the lanes gets the shot called off.
+            var lanes = FiringLanes.Toward(unit, target);
+
             bool avoidHazardZones = !CombatAPI.IsUnitInHazardZone(unit);
 
             var candidates = new List<PositionScore>();
@@ -672,7 +739,7 @@ namespace CompanionAI_v3.GameInterface
                 score += flankBonus * SC.FlankingMeleeBonus;
 
                 float destThreatScore = CalculateThreatScore(unit, node);
-                float pathThreatScore = aiCell.ProvokedAttacks * WEIGHT_AOO + aiCell.EnteredAoE * WEIGHT_AOE_ENTRY + aiCell.StepsInsideDamagingAoE * WEIGHT_DAMAGING_AOE_STEP;
+                float pathThreatScore = PathRiskOf(unit, aiCell, tiles, out _);
                 float threatScore = destThreatScore + pathThreatScore;
                 score -= threatScore;
 
@@ -683,7 +750,8 @@ namespace CompanionAI_v3.GameInterface
                     APCost = aiCell.Length,
                     DistanceScore = score,
                     ThreatScore = threatScore,
-                    FrontlineExposurePenalty = GetFrontlineExposurePenalty(frontline, pos)
+                    FrontlineExposurePenalty = GetFrontlineExposurePenalty(frontline, pos),
+                    FiringLanePenalty = lanes.PenaltyAt(pos)
                 };
 
                 if (enemies != null && enemies.Count > 0)
@@ -703,12 +771,12 @@ namespace CompanionAI_v3.GameInterface
                     posScore.EnemyTurnThreatSum = turnThreatSum;
                 }
 
-                ApplyBlackboardScores(posScore, pos, role);
+                ApplyBlackboardScores(posScore, pos, role, unit);
 
                 if (aiCell.Node != null)
                 {
                     posScore.PathRiskScore = EvaluatePathRiskAi(
-                        unit, unitPos, node, aiCell);
+                        unit, unitPos, node, aiCell, tiles);
                 }
                 else
                 {
@@ -748,7 +816,8 @@ namespace CompanionAI_v3.GameInterface
             var best = CollectionHelper.MaxBy(candidates, c => c.TotalScore);
             float finalDistTiles = CombatAPI.GetDistanceInTiles(best.Position, target);
             Log.Engine.Info($"[MovementAPI] {unit.CharacterName}: Melee position at ({best.Position.x:F1},{best.Position.z:F1}) " +
-                $"dist={finalDistTiles:F1} tiles (range={meleeRange:F0}), score={best.TotalScore:F1}");
+                $"dist={finalDistTiles:F1} tiles (range={meleeRange:F0}), score={best.TotalScore:F1}" +
+                (lanes.IsEmpty ? "" : $", firingLane=-{best.FiringLanePenalty:F1} (worst candidate -{MaxLanePenalty(candidates):F1})"));
 
             _meleeResultBest = best;
             return best;
@@ -757,6 +826,13 @@ namespace CompanionAI_v3.GameInterface
             {
                 FindMeleeCache[_meleeCacheKey] = new BestPositionCacheEntry { Result = _meleeResultBest?.Clone() };
             }
+        }
+
+        private static float MaxLanePenalty(List<PositionScore> candidates)
+        {
+            float max = 0f;
+            foreach (var c in candidates) if (c.FiringLanePenalty > max) max = c.FiringLanePenalty;
+            return max;
         }
 
         /// <summary>
@@ -911,7 +987,7 @@ namespace CompanionAI_v3.GameInterface
                 float moveDistPenalty = moveDist * 0.5f;
 
                 float destThreatScore = CalculateThreatScore(unit, node);
-                float pathThreatScore = aiCell.ProvokedAttacks * WEIGHT_AOO + aiCell.EnteredAoE * WEIGHT_AOE_ENTRY + aiCell.StepsInsideDamagingAoE * WEIGHT_DAMAGING_AOE_STEP;
+                float pathThreatScore = PathRiskOf(unit, aiCell, tiles, out _);
 
                 float allyClusterPenalty = CalculateAllyClusterPenalty(pos, unit);
 
@@ -935,12 +1011,12 @@ namespace CompanionAI_v3.GameInterface
                     FrontlineExposurePenalty = GetFrontlineExposurePenalty(frontline, pos)
                 };
 
-                ApplyBlackboardScores(score, pos, role);
+                ApplyBlackboardScores(score, pos, role, unit);
 
                 if (aiCell.Node != null)
                 {
                     score.PathRiskScore = EvaluatePathRiskAi(
-                        unit, unit.Position, node, aiCell);
+                        unit, unit.Position, node, aiCell, tiles);
                 }
                 else
                 {
@@ -1075,8 +1151,32 @@ namespace CompanionAI_v3.GameInterface
             bool avoidHazardZones = !CombatAPI.IsUnitInHazardZone(unit);
 
             var singleTargetList = new List<BaseUnitEntity>(1) { target };
+            // Free hits rank before distance: the straight-line closest cell is often the one that walks past an enemy, ends in
+            // the reach of one the unit may not attack, or makes it a boss's closest target.
+            var hazards = ApproachHazards.For(unit, target);
+            Func<WarhammerPathAiCell, int> freeHitsOf = c => CostlyFreeHits(unit, c, tiles, hazards);
 
-            var pathResult = FindApproachAlongPath(unit, targetPos, tiles);
+            // Closeness by walking, not straight line: across a wall or a drop the straight-line closest cell may be no
+            // nearer at all (the cell above an enemy on a lower floor). Cells beyond the search count as farther than all.
+            // Built on first use: the clean A* early return below needs none.
+            Dictionary<GraphNode, float> walking = null;
+            float WalkingMeters(GraphNode n, Vector3 p)
+            {
+                walking ??= WalkingCostsTo(unit, target);
+                if (walking.Count == 0) return Vector3.Distance(p, targetPos);
+                return walking.TryGetValue(n, out float c)
+                    ? c * CombatAPI.GridCellSize
+                    : MaxWalkingCostSearch * CombatAPI.GridCellSize + Vector3.Distance(p, targetPos);
+            }
+
+
+            PositionScore poisonedApproach = null;
+            float poisonedApproachDist = float.MaxValue;
+            int poisonedApproachHits = 0;
+            // A non-hittable step along the route around enemy reach: progress where straight-line closeness is blocked.
+            PositionScore routeApproach = null;
+            int routeApproachHits = int.MaxValue;
+            var pathResult = FindApproachAlongPath(unit, targetPos, tiles, freeHitsOf);
             if (pathResult != null)
             {
                 if (avoidHazardZones && CombatAPI.IsPositionInHazardZone(pathResult.Position, unit))
@@ -1088,14 +1188,31 @@ namespace CompanionAI_v3.GameInterface
                     int pathHittable = pathResult.Node != null
                         ? CombatAPI.CountHittableEnemiesFromPosition(unit, pathResult.Node, singleTargetList, null, null)
                         : 0;
+                    int pathPoisonSteps = 0;
+                    int pathFreeHits = 0;
+                    if (pathResult.Node != null && tiles.TryGetValue(pathResult.Node, out var pathCell))
+                    {
+                        PathRiskOf(unit, pathCell, tiles, out pathPoisonSteps);
+                        pathFreeHits = freeHitsOf(pathCell);
+                    }
                     if (pathHittable > 0)
                     {
                         pathResult.HittableEnemyCount = pathHittable;
                         pathResult.HasLosToEnemy = true;
-                        Log.Engine.Info($"[MovementAPI] {unit.CharacterName}: A* approach to ({pathResult.Position.x:F1},{pathResult.Position.z:F1}) dist={Vector3.Distance(pathResult.Position, targetPos):F1}m, pathRisk={pathResult.PathRiskScore:F1}, hittable={pathHittable} to {target.CharacterName}");
-                        return pathResult;
+                        Log.Engine.Info($"[MovementAPI] {unit.CharacterName}: A* approach to ({pathResult.Position.x:F1},{pathResult.Position.z:F1}) dist={Vector3.Distance(pathResult.Position, targetPos):F1}m, pathRisk={pathResult.PathRiskScore:F1}, poisonSteps={pathPoisonSteps}, freeHits={pathFreeHits}, hittable={pathHittable} to {target.CharacterName}");
+                        if (pathPoisonSteps == 0 && pathFreeHits == 0)
+                            return pathResult;
+                        // The route crosses damaging ground or hands out free hits: let the search below weigh a clean approach first.
+                        poisonedApproach = pathResult;
+                        poisonedApproachDist = WalkingMeters(pathResult.Node, pathResult.Position) + pathPoisonSteps * DAMAGING_STEP_DETOUR_METERS;
+                        poisonedApproachHits = pathFreeHits;
                     }
-                    if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: A* approach hittable=0 ({pathResult.Position.x:F1},{pathResult.Position.z:F1}), trying Euclidean hittable-first");
+                    else if (pathPoisonSteps == 0)
+                    {
+                        routeApproach = pathResult;
+                        routeApproachHits = pathFreeHits;
+                    }
+                    if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: A* approach hittable=0 ({pathResult.Position.x:F1},{pathResult.Position.z:F1}), freeHits={pathFreeHits}, trying Euclidean hittable-first");
                 }
             }
             else
@@ -1107,10 +1224,12 @@ namespace CompanionAI_v3.GameInterface
             float hittableClosestDist = float.MaxValue;
             float hittableLowestRisk = float.MaxValue;
             int hittableBestCount = 0;
+            int hittableFewestHits = int.MaxValue;
 
             PositionScore closestCandidate = null;
             float closestDist = float.MaxValue;
             float lowestPathRisk = float.MaxValue;
+            int closestFewestHits = int.MaxValue;
 
             foreach (var kvp in tiles)
             {
@@ -1122,16 +1241,20 @@ namespace CompanionAI_v3.GameInterface
 
                 if (avoidHazardZones && CombatAPI.IsPositionInHazardZone(pos, unit)) continue;
 
-                float distToTarget = Vector3.Distance(pos, targetPos);
+                float distToTarget = WalkingMeters(node, pos);
 
-                float pathRisk = aiCell.ProvokedAttacks * WEIGHT_AOO + aiCell.EnteredAoE * WEIGHT_AOE_ENTRY + aiCell.StepsInsideDamagingAoE * WEIGHT_DAMAGING_AOE_STEP;
+                float pathRisk = PathRiskOf(unit, aiCell, tiles, out int damagingSteps);
+                // A path through poison or fire must cost more than a slightly longer approach around it.
+                distToTarget += damagingSteps * DAMAGING_STEP_DETOUR_METERS;
 
                 int hittable = CombatAPI.CountHittableEnemiesFromPosition(unit, node, singleTargetList, null, null);
+                int freeHits = freeHitsOf(aiCell);
 
                 if (hittable > 0)
                 {
-                    if (distToTarget < hittableClosestDist || (distToTarget == hittableClosestDist && pathRisk < hittableLowestRisk))
+                    if (IsBetterApproach(freeHits, distToTarget, pathRisk, hittableFewestHits, hittableClosestDist, hittableLowestRisk))
                     {
+                        hittableFewestHits = freeHits;
                         hittableClosestDist = distToTarget;
                         hittableLowestRisk = pathRisk;
                         hittableBestCount = hittable;
@@ -1148,8 +1271,9 @@ namespace CompanionAI_v3.GameInterface
                 }
                 else
                 {
-                    if (distToTarget < closestDist || (distToTarget == closestDist && pathRisk < lowestPathRisk))
+                    if (IsBetterApproach(freeHits, distToTarget, pathRisk, closestFewestHits, closestDist, lowestPathRisk))
                     {
+                        closestFewestHits = freeHits;
                         closestDist = distToTarget;
                         lowestPathRisk = pathRisk;
                         closestCandidate = new PositionScore
@@ -1163,24 +1287,59 @@ namespace CompanionAI_v3.GameInterface
                 }
             }
 
+            // A hittable cell beats a non-hittable one unless it costs more free hits.
+            if (hittableCandidate != null && closestCandidate != null && closestFewestHits < hittableFewestHits)
+                hittableCandidate = null;
+            if (hittableCandidate != null && routeApproach != null && routeApproachHits < hittableFewestHits)
+                hittableCandidate = null;
+
+            // Keep the A* approach that crosses poison or hands out free hits only if no hittable cell is better: fewer free
+            // hits first, then closer once both are charged per poisoned step.
+            if (poisonedApproach != null
+                && (hittableCandidate == null
+                    || hittableFewestHits > poisonedApproachHits
+                    || (hittableFewestHits == poisonedApproachHits && hittableClosestDist >= poisonedApproachDist))
+                && (closestCandidate == null || closestFewestHits >= poisonedApproachHits))
+                return poisonedApproach;
+
+            // Without a shot this turn, a step along the real route around enemy reach beats the straight-line closest cell
+            // (which may be behind the boss or inside its reach) unless that cell costs fewer free hits.
+            if (hittableCandidate == null && routeApproach != null
+                && (closestCandidate == null || routeApproachHits <= closestFewestHits))
+            {
+                Log.Engine.Info($"[MovementAPI] {unit.CharacterName}: A* route approach to ({routeApproach.Position.x:F1},{routeApproach.Position.z:F1}) dist={Vector3.Distance(routeApproach.Position, targetPos):F1}m, freeHits={routeApproachHits} to {target.CharacterName}");
+                return routeApproach;
+            }
+
             if (hittableCandidate != null)
             {
-                Log.Engine.Info($"[MovementAPI] {unit.CharacterName}: Euclidean approach (hittable) to ({hittableCandidate.Position.x:F1},{hittableCandidate.Position.z:F1}) dist={hittableClosestDist:F1}m, pathRisk={hittableLowestRisk:F1}, hittable={hittableBestCount} to {target.CharacterName}");
+                Log.Engine.Info($"[MovementAPI] {unit.CharacterName}: Euclidean approach (hittable) to ({hittableCandidate.Position.x:F1},{hittableCandidate.Position.z:F1}) dist={hittableClosestDist:F1}m, pathRisk={hittableLowestRisk:F1}, freeHits={hittableFewestHits}, hittable={hittableBestCount} to {target.CharacterName}");
                 return hittableCandidate;
             }
 
             if (closestCandidate != null)
             {
-                Log.Engine.Info($"[MovementAPI] {unit.CharacterName}: Euclidean approach (closest, hittable=0) to ({closestCandidate.Position.x:F1},{closestCandidate.Position.z:F1}) dist={closestDist:F1}m, pathRisk={lowestPathRisk:F1} to {target.CharacterName}");
+                Log.Engine.Info($"[MovementAPI] {unit.CharacterName}: Euclidean approach (closest, hittable=0) to ({closestCandidate.Position.x:F1},{closestCandidate.Position.z:F1}) dist={closestDist:F1}m, pathRisk={lowestPathRisk:F1}, freeHits={closestFewestHits} to {target.CharacterName}");
             }
 
             return closestCandidate;
         }
 
+        /// <summary>Approach ranking: fewer costly free hits (CostlyFreeHits), then closer, then lower path risk.</summary>
+        private static bool IsBetterApproach(int freeHits, float dist, float pathRisk, int bestHits, float bestDist, float bestRisk)
+        {
+            if (freeHits != bestHits) return freeHits < bestHits;
+            if (dist != bestDist) return dist < bestDist;
+            return pathRisk < bestRisk;
+        }
+
+        /// <param name="freeHitsOf">Free hits of stopping at a cell (CostlyFreeHits); the farthest step along the route that
+        /// costs none is taken, else the farthest step.</param>
         private static PositionScore FindApproachAlongPath(
             BaseUnitEntity unit,
             Vector3 targetPos,
-            Dictionary<GraphNode, WarhammerPathAiCell> reachableTiles)
+            Dictionary<GraphNode, WarhammerPathAiCell> reachableTiles,
+            Func<WarhammerPathAiCell, int> freeHitsOf = null)
         {
             try
             {
@@ -1202,8 +1361,10 @@ namespace CompanionAI_v3.GameInterface
 
                             int cachedMinIdx = Math.Max(foundIdx + 1, 1);
                             var cachedResult = SearchApproachPhase1(unit, cached.Path, cachedMinIdx,
-                                reachableTiles, targetPos, currentDistToTarget);
-                            if (cachedResult != null) return cachedResult;
+                                reachableTiles, targetPos, currentDistToTarget, freeHitsOf, true, out bool cachedClean);
+                            // A step with free hits may only mean the cached route is stale (an enemy now stands on it):
+                            // compute a fresh one instead.
+                            if (cachedResult != null && cachedClean) return cachedResult;
                         }
                     }
 
@@ -1211,9 +1372,10 @@ namespace CompanionAI_v3.GameInterface
                     if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: Cached path stale — invalidating, computing fresh path");
                 }
 
+                // With the game's threatening-area cost, so the route bends around enemy reach instead of through it.
                 var fullPath = TurnBasedPathfindingService.Instance.FindPathTB_Blocking(
                     agent, targetPos, limitRangeByActionPoints: false,
-                    ignoreThreateningAreaCost: true);
+                    ignoreThreateningAreaCost: false);
 
                 if (fullPath == null || fullPath.error || fullPath.path == null || fullPath.path.Count < 2)
                 {
@@ -1235,7 +1397,9 @@ namespace CompanionAI_v3.GameInterface
 
                 if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: Fresh A* path has {pathNodes.Count} nodes, currentDist={currentDistToTarget:F1}");
 
-                var freshResult = SearchApproachPhase1(unit, pathNodes, 1, reachableTiles, targetPos, currentDistToTarget);
+                // The farthest step that costs no free hits, else the farthest closer step (the caller weighs its hits).
+                var freshResult = SearchApproachPhase1(unit, pathNodes, 1, reachableTiles, targetPos, currentDistToTarget,
+                    freeHitsOf, true, out _);
                 if (freshResult != null) return freshResult;
 
                 float bestEucDist = float.MaxValue;
@@ -1255,34 +1419,11 @@ namespace CompanionAI_v3.GameInterface
                 }
 
                 if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: Euclidean stuck (progress={eucProgress:F1}m) — following A* path detour");
-                for (int i = pathNodes.Count - 1; i >= 1; i--)
-                {
-                    var pathNode = pathNodes[i];
-                    if (!reachableTiles.TryGetValue(pathNode, out var aiCell)) continue;
-
-                    var node = aiCell.Node as CustomGridNodeBase;
-                    if (node == null || !aiCell.IsCanStand) continue;
-
-                    if (Vector3.Distance(node.Vector3Position, unit.Position) < 1.5f) continue;
-
-                    float distToTarget = Vector3.Distance(node.Vector3Position, targetPos);
-                    float pathRisk = aiCell.ProvokedAttacks * WEIGHT_AOO
-                        + aiCell.EnteredAoE * WEIGHT_AOE_ENTRY
-                        + aiCell.StepsInsideDamagingAoE * WEIGHT_DAMAGING_AOE_STEP;
-
-                    if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: A* detour step {i}/{pathNodes.Count - 1}, dist={distToTarget:F1}m, pathRisk={pathRisk:F1}");
-
-                    return new PositionScore
-                    {
-                        Node = node,
-                        CanStand = true,
-                        DistanceScore = 100f - distToTarget,
-                        PathRiskScore = pathRisk
-                    };
-                }
-
-                if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: No A* detour node found ({reachableTiles.Count} reachable tiles)");
-                return null;
+                var detour = SearchApproachPhase1(unit, pathNodes, 1, reachableTiles, targetPos, currentDistToTarget,
+                    freeHitsOf, false, out _);
+                if (detour == null && Main.IsDebugEnabled)
+                    Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: No A* detour node found ({reachableTiles.Count} reachable tiles)");
+                return detour;
             }
             catch (Exception ex)
             {
@@ -1297,8 +1438,15 @@ namespace CompanionAI_v3.GameInterface
             int minIdx,
             Dictionary<GraphNode, WarhammerPathAiCell> reachableTiles,
             Vector3 targetPos,
-            float currentDistToTarget)
+            float currentDistToTarget,
+            Func<WarhammerPathAiCell, int> freeHitsOf,
+            bool requireCloser,
+            out bool clean)
         {
+            // Walks the path from its far end: the first reachable step that costs no free hits (freeHitsOf), else the
+            // farthest acceptable step (clean = false). requireCloser: the step must also be closer in a straight line.
+            clean = false;
+            PositionScore fallback = null;
             for (int i = pathNodes.Count - 1; i >= minIdx; i--)
             {
                 var pathNode = pathNodes[i];
@@ -1309,7 +1457,7 @@ namespace CompanionAI_v3.GameInterface
 
                 float distToTarget = Vector3.Distance(node.Vector3Position, targetPos);
 
-                if (distToTarget >= currentDistToTarget)
+                if (requireCloser && distToTarget >= currentDistToTarget)
                 {
                     if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: A* step {i} skipped — not closer (dist={distToTarget:F1} >= current={currentDistToTarget:F1})");
                     continue;
@@ -1321,22 +1469,26 @@ namespace CompanionAI_v3.GameInterface
                     continue;
                 }
 
-                float pathRisk = aiCell.ProvokedAttacks * WEIGHT_AOO
-                    + aiCell.EnteredAoE * WEIGHT_AOE_ENTRY
-                    + aiCell.StepsInsideDamagingAoE * WEIGHT_DAMAGING_AOE_STEP;
-
-                if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: A* approach node at step {i}/{pathNodes.Count - 1}, dist={distToTarget:F1}, pathRisk={pathRisk:F1}");
-
-                return new PositionScore
+                float pathRisk = PathRiskOf(unit, aiCell, reachableTiles, out _);
+                var step = new PositionScore
                 {
                     Node = node,
                     CanStand = true,
                     DistanceScore = 100f - distToTarget,
                     PathRiskScore = pathRisk
                 };
+                if (freeHitsOf != null && freeHitsOf(aiCell) > 0)
+                {
+                    if (fallback == null) fallback = step;
+                    continue;
+                }
+
+                if (Main.IsDebugEnabled) Log.Engine.Debug($"[MovementAPI] {unit.CharacterName}: A* approach node at step {i}/{pathNodes.Count - 1}, dist={distToTarget:F1}, pathRisk={pathRisk:F1}");
+                clean = true;
+                return step;
             }
 
-            return null;
+            return fallback;
         }
 
         private static int FindNearestNodeOnPath(Vector3 position, List<GraphNode> path)

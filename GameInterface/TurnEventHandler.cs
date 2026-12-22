@@ -165,6 +165,9 @@ namespace CompanionAI_v3.GameInterface
 
                 MovementAPI.ClearApproachPathCache();
 
+                Characters.CharacterLayer.RestoreMainWeaponSets();
+                Characters.CharacterLayer.OnCombatEnd();
+
                 Planning.LLM.LLMScorer.Reset();
             }
             else
@@ -172,6 +175,9 @@ namespace CompanionAI_v3.GameInterface
                 Log.Engine.Info("[TurnEventHandler] Combat started");
 
                 EnemyMoveCache.Clear();
+
+                // Also here: a save loaded mid-combat never reports the old combat's end.
+                Characters.CharacterLayer.OnCombatEnd();
 
                 Planning.LLM.LLMScorerCache.Clear();
                 Planning.LLM.LLMPreCompute.Clear();
@@ -184,10 +190,11 @@ namespace CompanionAI_v3.GameInterface
                         .OfType<BaseUnitEntity>()
                         .ToList() ?? new System.Collections.Generic.List<BaseUnitEntity>();
                     BattlefieldGrid.Instance.InitializeFromCombat(allUnits);
+                    Data.EnemyBriefings.LogForCombat(allUnits);
                 }
                 catch (System.Exception ex)
                 {
-                    Log.Engine.Error($"[TurnEventHandler] BattlefieldGrid init failed: {ex.Message}");
+                    Log.Engine.Error(ex, "[TurnEventHandler] BattlefieldGrid init failed");
                 }
             }
         }

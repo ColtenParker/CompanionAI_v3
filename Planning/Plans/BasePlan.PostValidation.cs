@@ -171,7 +171,7 @@ namespace CompanionAI_v3.Planning.Plans
             foreach (var enemy in situation.Enemies)
             {
                 if (enemy == null || enemy.LifeState.IsDead) continue;
-                if (CombatAPI.IsTargetImmuneToDamage(enemy, situation.Unit)) continue;
+                if (CombatAPI.IsTargetOffLimits(enemy, situation.Unit)) continue;
 
                 bool canHit = false;
                 foreach (var attack in situation.AvailableAttacks)

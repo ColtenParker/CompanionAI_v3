@@ -1733,11 +1733,6 @@ namespace CompanionAI_v3.UI
             DrawRangePreferenceSelection();
             UIStyles.Space(UIStyles.SpaceLG);
 
-            // Weapon Set Rotation — per-character toggle
-            _editingSettings.EnableWeaponSetRotation = DrawCheckbox(_editingSettings.EnableWeaponSetRotation, L("EnableWeaponSetRotation"));
-            GUILayout.Label($"<color={UIStyles.TextMid}>{L("EnableWeaponSetRotationDesc")}</color>", UIStyles.Description);
-            UIStyles.Space(UIStyles.SpaceLG);
-
             _editingSettings.FinishLowHPEnemies = DrawCheckbox(_editingSettings.FinishLowHPEnemies, L("FinishLowHPEnemies"));
             GUILayout.Label($"<color={UIStyles.TextMid}>{L("FinishLowHPEnemiesDesc")}</color>", UIStyles.Description);
             UIStyles.Space(UIStyles.SpaceLG);
@@ -1772,7 +1767,6 @@ namespace CompanionAI_v3.UI
                 _editingSettings.UseKillSimulator = true;
                 _editingSettings.UseAoEOptimization = true;
                 _editingSettings.UsePredictiveMovement = true;
-                _editingSettings.EnableWeaponSetRotation = false;
                 _editingSettings.FinishLowHPEnemies = true;
             }
             UIStyles.Space(UIStyles.SpaceLG);

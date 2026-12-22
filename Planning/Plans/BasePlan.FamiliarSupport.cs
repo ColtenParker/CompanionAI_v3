@@ -559,7 +559,8 @@ namespace CompanionAI_v3.Planning.Plans
                     Log.Planning.Info($"[{RoleName}] Mastiff Apprehend: Reachable hittable {targetEnemy.CharacterName} (dist={CombatAPI.MetersToTiles(bestDist):F1}tiles)");
             }
 
-            if (targetEnemy == null && situation.NearestEnemy != null && situation.NearestEnemy.IsConscious)
+            if (targetEnemy == null && situation.NearestEnemy != null && situation.NearestEnemy.IsConscious
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 string reason;
                 if (CombatAPI.CanUseAbilityOn(apprehend, new TargetWrapper(situation.NearestEnemy), out reason))
@@ -628,7 +629,7 @@ namespace CompanionAI_v3.Planning.Plans
                 return null;
 
             var targetEnemy = CollectionHelper.MaxByWhere(situation.Enemies,
-                e => e.IsConscious && !CombatAPI.IsTargetImmuneToDamage(e, situation.Unit),
+                e => e.IsConscious && !CombatAPI.IsTargetOffLimits(e, situation.Unit),
                 e =>
                 {
                     int nearbyCount = CollectionHelper.CountWhere(situation.Enemies,
@@ -999,7 +1000,7 @@ namespace CompanionAI_v3.Planning.Plans
                 return null;
 
             CollectionHelper.FillWhere(situation.Enemies, _tempUnits,
-                e => e.IsConscious && !CombatAPI.IsTargetImmuneToDamage(e, situation.Unit));
+                e => e.IsConscious && !CombatAPI.IsTargetOffLimits(e, situation.Unit));
             var enemies = _tempUnits;
 
             if (enemies.Count == 0)
@@ -1076,7 +1077,7 @@ namespace CompanionAI_v3.Planning.Plans
                 return null;
 
             CollectionHelper.FillWhere(situation.Enemies, _tempUnits,
-                e => e.IsConscious && !CombatAPI.IsTargetImmuneToDamage(e, situation.Unit));
+                e => e.IsConscious && !CombatAPI.IsTargetOffLimits(e, situation.Unit));
             var enemies = _tempUnits;
 
             if (enemies.Count == 0)
@@ -1179,7 +1180,7 @@ namespace CompanionAI_v3.Planning.Plans
                 return null;
 
             CollectionHelper.FillWhere(situation.Enemies, _tempUnits,
-                e => e.IsConscious && !CombatAPI.IsTargetImmuneToDamage(e, situation.Unit));
+                e => e.IsConscious && !CombatAPI.IsTargetOffLimits(e, situation.Unit));
             var enemies = _tempUnits;
 
             if (enemies.Count == 0)
@@ -1409,7 +1410,7 @@ namespace CompanionAI_v3.Planning.Plans
             {
                 var enemy = situation.Enemies[i];
                 if (!enemy.IsConscious) continue;
-                if (CombatAPI.IsTargetImmuneToDamage(enemy, situation.Unit)) continue;
+                if (CombatAPI.IsTargetOffLimits(enemy, situation.Unit)) continue;
 
                 float distToRaven = CombatCache.GetDistance(raven, enemy);
                 if (distToRaven > maxHexRange) continue;
@@ -1473,7 +1474,7 @@ namespace CompanionAI_v3.Planning.Plans
             {
                 var enemy = situation.Enemies[i];
                 if (enemy == null || !enemy.IsConscious) continue;
-                if (CombatAPI.IsTargetImmuneToDamage(enemy, situation.Unit)) continue;
+                if (CombatAPI.IsTargetOffLimits(enemy, situation.Unit)) continue;
                 float dist = Vector3.Distance(situation.Familiar.Position, enemy.Position);
                 if (dist <= ravenEffectRadius) enemiesNearRaven++;
             }

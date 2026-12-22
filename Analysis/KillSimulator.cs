@@ -93,8 +93,12 @@ namespace CompanionAI_v3.Analysis
 
             foreach (var attack in attacks)
             {
-                var (minDamage, maxDamage, _) = CombatAPI.GetDamagePrediction(attack, target);
-                if (maxDamage <= 0) continue;
+                var (minPerShot, maxPerShot, _) = CombatAPI.GetDamagePrediction(attack, target);
+                if (maxPerShot <= 0) continue;
+                // Per-bullet prediction: scale a burst by the bullets expected to reach the target.
+                float shots = ScatterShotPredictor.ShotsWorth(attack, target);
+                float minDamage = minPerShot * shots;
+                float maxDamage = maxPerShot * shots;
 
                 float pKillIfHit;
                 if (minDamage >= targetHP) pKillIfHit = 1f;
@@ -191,7 +195,7 @@ namespace CompanionAI_v3.Analysis
                 foreach (var attack in attacks)
                 {
                     var (minDamage, maxDamage, _) = CombatAPI.GetDamagePrediction(attack, target);
-                    float avgDamage = (minDamage + maxDamage) / 2f;
+                    float avgDamage = (minDamage + maxDamage) / 2f * ScatterShotPredictor.ShotsWorth(attack, target);
                     float buffedDamage = avgDamage * buffMultiplier;
 
                     if (buffedDamage >= targetHP)
@@ -261,7 +265,7 @@ namespace CompanionAI_v3.Analysis
             var sortedAttacks = attacks
                 .Select(a => {
                     var (min, max, _) = CombatAPI.GetDamagePrediction(a, target);
-                    float damage = (min + max) / 2f;
+                    float damage = (min + max) / 2f * ScatterShotPredictor.ShotsWorth(a, target);
                     float apCost = CombatAPI.GetAbilityAPCost(a);
 
                     int aoeEnemyCount = CombatAPI.CountEnemiesInPattern(
@@ -299,6 +303,10 @@ namespace CompanionAI_v3.Analysis
             float totalDamage = 0f;
             float chainKillProb = 1f;
             var usedAbilities = new HashSet<string>();
+            // Abilities in one cooldown group cannot follow each other in a turn: using one puts the whole group
+            // on cooldown (PartAbilityCooldowns.StartCooldown). All weapon attacks share such a group, which is
+            // why Single Shot then Burst Fire is not a real sequence.
+            var usedGroups = new HashSet<object>();
 
             foreach (var item in sortedAttacks)
             {
@@ -311,6 +319,20 @@ namespace CompanionAI_v3.Analysis
                 string abilityId = item.Attack.Blueprint?.AssetGuid?.ToString() ?? item.Attack.Name;
                 if (usedAbilities.Contains(abilityId))
                     continue;
+
+                // Only groups with a real cooldown lock their members (StartGroupCooldown skips 0 rounds).
+                var groups = item.Attack.AbilityGroups;
+                bool groupTaken = false;
+                foreach (var group in groups)
+                {
+                    if (group != null && group.CooldownInRounds > 0 && usedGroups.Contains(group)) { groupTaken = true; break; }
+                }
+                if (groupTaken)
+                    continue;
+                foreach (var group in groups)
+                {
+                    if (group != null && group.CooldownInRounds > 0) usedGroups.Add(group);
+                }
 
                 float thisHit = GetHitChance01(situation.Unit, target, item.Attack);
                 chainKillProb *= thisHit;

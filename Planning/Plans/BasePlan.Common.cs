@@ -72,7 +72,7 @@ namespace CompanionAI_v3.Planning.Plans
             }
 
             if (situation.NearestEnemy != null && situation.AvailableDebuffs != null
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 foreach (var debuff in situation.AvailableDebuffs)
                 {
@@ -116,7 +116,7 @@ namespace CompanionAI_v3.Planning.Plans
 
             if (situation.NearestEnemy != null && situation.AvailableMarkers != null
                 && situation.HasHittableEnemies
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 string targetId = situation.NearestEnemy.UniqueId;
                 foreach (var marker in situation.AvailableMarkers)
@@ -231,7 +231,7 @@ namespace CompanionAI_v3.Planning.Plans
                 return actions;
 
             if (remainingAP >= 1f && situation.NearestEnemy != null && situation.AvailableDebuffs.Count > 0
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 var debuff = PlanDebuff(situation, situation.NearestEnemy, ref remainingAP);
                 if (debuff != null) actions.Add(debuff);

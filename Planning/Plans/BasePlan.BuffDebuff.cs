@@ -80,8 +80,9 @@ namespace CompanionAI_v3.Planning.Plans
         protected PlannedAction PlanStratagem(Situation situation, ref float remainingAP)
             => BuffPlanner.PlanStratagem(situation, ref remainingAP, RoleName);
 
-        protected PlannedAction PlanPostAction(Situation situation, ref float remainingAP, bool attackPlanned = false)
-            => BuffPlanner.PlanPostAction(situation, ref remainingAP, RoleName, attackPlanned);
+        protected PlannedAction PlanPostAction(Situation situation, ref float remainingAP, bool attackPlanned = false,
+            List<PlannedAction> plannedActions = null)
+            => BuffPlanner.PlanPostAction(situation, ref remainingAP, RoleName, attackPlanned, plannedActions);
 
         protected PlannedAction PlanTurnEndingAbility(Situation situation, ref float remainingAP, List<PlannedAction> plannedActions)
         {

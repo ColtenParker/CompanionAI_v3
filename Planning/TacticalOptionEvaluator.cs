@@ -258,7 +258,7 @@ namespace CompanionAI_v3.Planning
             MovementAPI.PositionScore bestPosition = null;
 
             if (!situation.PrefersRanged && situation.NearestEnemy != null
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, unit))
             {
                 float meleeRange = GetMeleeRange(unit);
 

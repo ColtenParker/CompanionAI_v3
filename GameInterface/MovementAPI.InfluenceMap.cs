@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using CompanionAI_v3.Analysis;
+using Kingmaker.EntitySystem.Entities;
 using CompanionAI_v3.Core;
 using CompanionAI_v3.Logging;
 using CompanionAI_v3.Settings;
@@ -13,13 +14,13 @@ namespace CompanionAI_v3.GameInterface
 
         //
 
-        private static void ApplyBlackboardScores(PositionScore score, Vector3 pos, AIRole role)
+        private static void ApplyBlackboardScores(PositionScore score, Vector3 pos, AIRole role, BaseUnitEntity unit)
         {
             var blackboard = TeamBlackboard.Instance;
             if (blackboard == null) return;
 
             var sharedTarget = blackboard.SharedTarget;
-            if (sharedTarget != null && !sharedTarget.LifeState.IsDead)
+            if (sharedTarget != null && !sharedTarget.LifeState.IsDead && !CombatAPI.IsTargetOffLimits(sharedTarget, unit))
             {
                 float distToSharedTarget = CombatAPI.MetersToTiles(Vector3.Distance(pos, sharedTarget.Position));
 

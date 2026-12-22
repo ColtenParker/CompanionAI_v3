@@ -4,6 +4,7 @@ using System.Linq;
 using Kingmaker.Blueprints;
 using Kingmaker.EntitySystem.Entities;
 using Kingmaker.Pathfinding;
+using Kingmaker.UnitLogic;
 using Kingmaker.UnitLogic.Abilities;
 using Kingmaker.UnitLogic.Abilities.Components;
 using Kingmaker.Utility;
@@ -116,9 +117,9 @@ namespace CompanionAI_v3.Planning.Planners
             var sharedTarget = TeamBlackboard.Instance?.SharedTarget;
             if (sharedTarget != null && !sharedTarget.LifeState.IsDead && situation.Enemies.Contains(sharedTarget))
             {
-                if (CombatAPI.IsTargetImmuneToDamage(sharedTarget, situation.Unit))
+                if (CombatAPI.IsTargetOffLimits(sharedTarget, situation.Unit))
                 {
-                    if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] SharedTarget {sharedTarget.CharacterName} is damage-immune, skipping");
+                    if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] SharedTarget {sharedTarget.CharacterName} is off limits (damage-immune or held back), skipping");
                 }
                 else
                 {
@@ -129,9 +130,9 @@ namespace CompanionAI_v3.Planning.Planners
 
             if (situation.BestTarget != null && !situation.BestTarget.LifeState.IsDead)
             {
-                if (CombatAPI.IsTargetImmuneToDamage(situation.BestTarget, situation.Unit))
+                if (CombatAPI.IsTargetOffLimits(situation.BestTarget, situation.Unit))
                 {
-                    if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] BestTarget {situation.BestTarget.CharacterName} is damage-immune, skipping");
+                    if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] BestTarget {situation.BestTarget.CharacterName} is off limits (damage-immune or held back), skipping");
                 }
                 else
                 {
@@ -140,12 +141,10 @@ namespace CompanionAI_v3.Planning.Planners
                 }
             }
 
-            if (situation.NearestEnemy != null && CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
-            {
-                if (Main.IsDebugEnabled) Log.Planning.Debug($"[MovementPlanner] NearestEnemy {situation.NearestEnemy.CharacterName} is damage-immune, returning null");
-                return null;
-            }
-            return situation.NearestEnemy;
+            var nearest = SituationAnalyzer.NearestAllowedEnemy(situation, situation.Unit);
+            if (nearest == null && Main.IsDebugEnabled)
+                Log.Planning.Debug($"[MovementPlanner] every enemy is off limits (damage-immune or held back), returning null");
+            return nearest;
         }
 
         private static int CountHittableFromPosition(Situation situation, UnityEngine.Vector3 position)
@@ -156,7 +155,7 @@ namespace CompanionAI_v3.Planning.Planners
             for (int i = 0; i < situation.Enemies.Count; i++)
             {
                 var en = situation.Enemies[i];
-                if (en == null || en.LifeState.IsDead || CombatAPI.IsTargetImmuneToDamage(en, situation.Unit)) continue;
+                if (en == null || en.LifeState.IsDead || CombatAPI.IsTargetOffLimits(en, situation.Unit)) continue;
                 for (int j = 0; j < situation.AvailableAttacks.Count; j++)
                     if (CombatAPI.CanTargetFromPosition(situation.AvailableAttacks[j], node, en, out _)) { count++; break; }
             }
@@ -168,6 +167,15 @@ namespace CompanionAI_v3.Planning.Planners
             if (action?.Target != null && action.Target.IsPoint && LandingDamage.IsLandingDamageAbility(action.Ability))
                 action.IsChainLeap = LandingDamage.CountAdjacentEnemies(situation.Unit, action.Target.Point, situation) == 0;
             return action;
+        }
+
+        /// <summary>The dangerous melee boss this front-line holder is engaged with (in each other's reach), or null.</summary>
+        private static BaseUnitEntity HeldBoss(BaseUnitEntity unit)
+        {
+            if (!Characters.CharacterLayer.HoldsFrontline(unit)) return null;
+            foreach (var enemy in CombatAPI.GetThreateningEnemies(unit))
+                if (MovementAPI.IsDangerousMeleeBoss(enemy)) return enemy;
+            return null;
         }
 
         public static PlannedAction PlanGapCloser(Situation situation, BaseUnitEntity target, ref float remainingAP, ref float remainingMP, string roleName, out PlannedAction preMoveAction)
@@ -209,8 +217,19 @@ namespace CompanionAI_v3.Planning.Planners
                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PlanGapCloser: {gapCloser.Name} isPointTarget={isPointTarget}");
 
                 var targetsToTry = new List<BaseUnitEntity>();
-                if (target != null && !CombatAPI.IsTargetImmuneToDamage(target, situation.Unit)) targetsToTry.Add(target);
-                targetsToTry.AddRange(situation.Enemies.Where(e => e != target && e != null && e.IsConscious && !CombatAPI.IsTargetImmuneToDamage(e, situation.Unit)));
+                if (target != null && !CombatAPI.IsTargetOffLimits(target, situation.Unit)) targetsToTry.Add(target);
+                targetsToTry.AddRange(situation.Enemies.Where(e => e != target && e != null && e.IsConscious && !CombatAPI.IsTargetOffLimits(e, situation.Unit)));
+
+                // A front-line holder engaged with a dangerous melee boss stays on it: charging anyone else pulls it off
+                // the boss, which then turns on the back line.
+                var heldBoss = HeldBoss(situation.Unit);
+                if (heldBoss != null)
+                {
+                    int before = targetsToTry.Count;
+                    targetsToTry.RemoveAll(e => e != heldBoss);
+                    if (targetsToTry.Count < before)
+                        Log.Planning.Info($"[{roleName}] PlanGapCloser: {gapCloser.Name} kept on {heldBoss.CharacterName} - holding it, no charge at other enemies");
+                }
 
                 foreach (var candidateTarget in targetsToTry)
                 {
@@ -281,6 +300,19 @@ namespace CompanionAI_v3.Planning.Planners
                                     if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PlanGapCloser: {gapCloser.Name} -> {candidateTarget.CharacterName} - NO CHARGE PATH");
                                     continue;
                                 }
+
+                                // The charge walks its path (AbilityCustomCharge forces it), so leaving an enemy's reach on
+                                // the way draws its attack of opportunity, as on any walk: same check and tolerance.
+                                var chargeHitters = new List<BaseUnitEntity>();
+                                foreach (var aoo in situation.Unit.CalculateAttackOfOpportunity(chargePath.path))
+                                    if (aoo.Attacker != null && aoo.Attacker != candidateTarget && !chargeHitters.Contains(aoo.Attacker))
+                                        chargeHitters.Add(aoo.Attacker);
+                                if (chargeHitters.Count > 0 && !MovementAPI.FreeHitsTolerable(situation.Unit, chargeHitters, out float freeHitDamage))
+                                {
+                                    Log.Planning.Info($"[{roleName}] PlanGapCloser: {gapCloser.Name} -> {candidateTarget.CharacterName} skipped - leaving the reach of " +
+                                        $"{string.Join(", ", chargeHitters.Select(h => h.CharacterName))} draws ~{freeHitDamage:F0} damage in free attacks");
+                                    continue;
+                                }
                             }
                             else
                             {
@@ -330,6 +362,7 @@ namespace CompanionAI_v3.Planning.Planners
                     foreach (var candidateTarget in situation.Enemies)
                     {
                         if (candidateTarget == null || !candidateTarget.IsConscious) continue;
+                        if (CombatAPI.IsTargetOffLimits(candidateTarget, situation.Unit)) continue;
                         float dist = CombatCache.GetDistanceInTiles(situation.Unit, candidateTarget);
 
                         if (dist <= gcRange + 2) continue;
@@ -654,9 +687,9 @@ namespace CompanionAI_v3.Planning.Planners
 
             var unit = situation.Unit;
             var target = tacticalTarget ?? situation.NearestEnemy;
-            if (target != null && CombatAPI.IsTargetImmuneToDamage(target, unit))
+            if (target != null && CombatAPI.IsTargetOffLimits(target, unit))
             {
-                if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PlanMoveToEnemy: target {target.CharacterName} is damage-immune, skipping movement");
+                if (Main.IsDebugEnabled) Log.Planning.Debug($"[{roleName}] PlanMoveToEnemy: target {target.CharacterName} is off limits (damage-immune or held back), skipping movement");
                 return null;
             }
 
@@ -708,6 +741,7 @@ namespace CompanionAI_v3.Planning.Planners
                         }
 
                         var safeApproach = MovementAPI.FindBestApproachPosition(unit, target, effectiveMP);
+                        if (ApproachHoldsPosition(unit, safeApproach, roleName)) return null;
                         if (safeApproach != null)
                         {
                             float approachDistToEnemy = CombatAPI.MetersToTiles(
@@ -727,6 +761,7 @@ namespace CompanionAI_v3.Planning.Planners
 
                     var fallbackPosition = MovementAPI.FindBestApproachPosition(
                         unit, target, effectiveMP);
+                    if (ApproachHoldsPosition(unit, fallbackPosition, roleName)) return null;
 
                     if (fallbackPosition != null)
                     {
@@ -777,6 +812,7 @@ namespace CompanionAI_v3.Planning.Planners
                 if (bestPosition == null)
                 {
                     var approachPosition = MovementAPI.FindBestApproachPosition(unit, target, effectiveMP);
+                    if (ApproachHoldsPosition(unit, approachPosition, roleName)) return null;
                     if (approachPosition != null)
                     {
                         Log.Planning.Info($"[{roleName}] PlanMoveToEnemy: No melee position, approach via pathfinding ({approachPosition.Position.x:F1},{approachPosition.Position.z:F1})");
@@ -804,6 +840,17 @@ namespace CompanionAI_v3.Planning.Planners
                     $"score={bestPosition.TotalScore:F1}");
                 return PlannedAction.Move(bestPosition.Position, $"Melee position near {target.CharacterName}");
             }
+        }
+
+        /// <summary>
+        /// The best approach cell is where the unit already stands (every step closer costs free hits it cannot take):
+        /// stay, rather than plan a move that goes nowhere or fall back to walking at the target.
+        /// </summary>
+        private static bool ApproachHoldsPosition(BaseUnitEntity unit, MovementAPI.PositionScore approach, string roleName)
+        {
+            if (approach == null || Vector3.Distance(unit.Position, approach.Position) >= 1f) return false;
+            Log.Planning.Info($"[{roleName}] PlanMoveToEnemy: holding position - no step closer is worth its free hits");
+            return true;
         }
 
         public static PlannedAction PlanRetreat(Situation situation)

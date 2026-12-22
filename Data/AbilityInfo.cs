@@ -138,6 +138,9 @@ namespace CompanionAI_v3.Data
         IsCautiousApproach = 1L << 35,
         IsConfidentApproach = 1L << 36,
         DamagesAdjacentOnLanding = 1L << 37, // Leap whose landing damages adjacent enemies (Death From Above): a landing with no adjacent enemy wastes the charge
+        AttacksOnStepNextToEnemy = 1L << 39, // Area attack on cast and on each step into a cell next to an enemy (Unchained Punishment): Characters/Classes/Zealot/StepAttackGate decides when
+        DrawsFireOnDamage = 1L << 38, // Self buff that taunts every enemy the caster then damages (Ardour): Characters/Classes/Zealot/ArdourRule decides per turn
+        PaysPerAttack = 1L << 40, // Self buff whose whole value is the attacks made under it this turn (Firearm Mastery): BuffPlanner casts it only with more than one finishing shot's work
     }
 
     public enum AttackCategory

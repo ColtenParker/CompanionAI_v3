@@ -79,7 +79,7 @@ namespace CompanionAI_v3.Diagnostics
             {
                 var caster = dealDamage?.InitiatorUnit as BaseUnitEntity;
                 if (caster == null || !_open.TryGetValue(caster.UniqueId, out var pending)) return;
-                if (dealDamage.SourceAbility?.Blueprint != pending.Ability.Blueprint) return;
+                if (!IsFromCast(dealDamage, pending.Ability)) return;
 
                 var target = dealDamage.Target as BaseUnitEntity;
                 string name = target?.CharacterName ?? "(object)";
@@ -92,6 +92,19 @@ namespace CompanionAI_v3.Diagnostics
             {
                 Log.Diagnostics.Error(ex, "[DamageCheck] HandleDamageDealt failed");
             }
+        }
+
+        /// <summary>
+        /// Damage belongs to the cast when it came from that ability, or from anything the ability set off. An ability
+        /// that attacks through WarhammerContextActionPerformAttack (Zealous Throw) deals its damage under a fresh weapon
+        /// attack ability, and an echo under its own ability; both run inside the cast's context, whose root is the cast.
+        /// </summary>
+        private static bool IsFromCast(RuleDealDamage dealDamage, AbilityData cast)
+        {
+            var bp = cast.Blueprint;
+            if (dealDamage.SourceAbility?.Blueprint == bp) return true;
+            if (dealDamage.Reason.Ability?.Blueprint == bp) return true;
+            return dealDamage.Reason.Context?.SourceAbilityContext?.Ability?.Blueprint == bp;
         }
 
         /// <summary>Logs and closes the caster's open cast (turn end, or before the next cast).</summary>

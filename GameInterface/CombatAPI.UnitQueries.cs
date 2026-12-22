@@ -135,9 +135,11 @@ namespace CompanionAI_v3.GameInterface
         }
 
         /// <summary>
-        ///
-        ///
-        ///
+        /// How surely the enemy can attack targetPos on its next turn: 1 when it can from where it stands or from a cell
+        /// it reaches with little movement, 0.5 when only its full movement brings targetPos into its threat range, else 0.
+        /// EnemyMoveCache holds the game's AiConsideredMoveVariants: cells the enemy reaches with 2 movement points only
+        /// (AsyncTaskNodeInitializeDecisionContext.AsyncUpdateEnemyMoveVariants, thinned beyond 2), not its whole reach.
+        /// So a miss there falls through to the movement-point estimate instead of meaning "out of reach".
         /// </summary>
         public static float GetEnemyTurnThreatScore(BaseUnitEntity enemy, UnityEngine.Vector3 targetPos)
         {
@@ -159,17 +161,12 @@ namespace CompanionAI_v3.GameInterface
                     float dist = GetDistanceInTiles(targetPos, nodePos);
                     if (dist <= threatRange) return 1.0f;
                 }
-                return 0f;
             }
 
-            float maxMP = 0f;
+            float maxMP = GetNextTurnMP(enemy);
             float costPerCell = 1f;
             try
             {
-                var initialAP = enemy.CombatState?.WarhammerInitialAPBlue;
-                if (initialAP != null) maxMP = (float)initialAP.ModifiedValue;
-                else if (enemy.Blueprint != null) maxMP = (float)enemy.Blueprint.WarhammerInitialAPBlue;
-
                 if (enemy.Blueprint != null)
                     costPerCell = enemy.Blueprint.WarhammerMovementApPerCell;
             }

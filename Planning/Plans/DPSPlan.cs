@@ -40,9 +40,7 @@ namespace CompanionAI_v3.Planning.Plans
             var earlyReturn = ExecuteCommonEarlyPhases(actions, situation, ref remainingAP);
             if (earlyReturn != null) return earlyReturn;
 
-            if (situation.WeaponRotationAvailable
-                && (!situation.HasHittableEnemies || ShouldSwitchForEffectiveness(situation))
-                && ShouldSwitchFirst(situation))
+            if (WantsWeaponSwitchFirst(situation))
             {
                 if (bonusWeaponSwitch && situation.CanMove)
                 {
@@ -647,7 +645,7 @@ namespace CompanionAI_v3.Planning.Plans
 
             if (strategy?.ShouldDebuffBeforeAttack == true && remainingAP >= 2f &&
                 situation.AvailableDebuffs.Count > 0 && situation.NearestEnemy != null
-                && !CombatAPI.IsTargetImmuneToDamage(situation.BestTarget ?? situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.BestTarget ?? situation.NearestEnemy, situation.Unit))
             {
                 var preAttackDebuff = PlanDebuff(situation, situation.BestTarget ?? situation.NearestEnemy, ref remainingAP);
                 if (preAttackDebuff != null)
@@ -786,7 +784,7 @@ namespace CompanionAI_v3.Planning.Plans
                     foreach (var enemy in situation.Enemies)
                     {
                         if (enemy == null || enemy.LifeState.IsDead) continue;
-                        if (CombatAPI.IsTargetImmuneToDamage(enemy, situation.Unit)) continue;
+                        if (CombatAPI.IsTargetOffLimits(enemy, situation.Unit)) continue;
 
                         if (!SpecialAbilityHandler.CanUseSpecialAbilityEffectively(
                             comboFollowUpAbility, enemy, situation.Enemies))
@@ -854,7 +852,7 @@ namespace CompanionAI_v3.Planning.Plans
             // Phase 6: PostFirstAction
             if (situation.HasPerformedFirstAction || didPlanAttack || strategy?.PlansPostAction == true)
             {
-                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack);
+                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack, actions);
                 if (postAction != null)
                 {
                     actions.Add(postAction);
@@ -939,7 +937,7 @@ namespace CompanionAI_v3.Planning.Plans
                         hasMoveInPlan = true;
 
                         if (budget.PostMoveReserved > 0 && situation.NearestEnemy != null
-                            && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                            && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
                         {
                             UnityEngine.Vector3? moveDestination = moveOrGapCloser.MoveDestination ?? moveOrGapCloser.Target?.Point;
                             var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);
@@ -996,7 +994,7 @@ namespace CompanionAI_v3.Planning.Plans
             }
 
             if (didPlanAttack && remainingAP >= 1f && situation.AvailableDebuffs.Count > 0 && situation.NearestEnemy != null
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 var debuffAction = PlanDebuff(situation, situation.NearestEnemy, ref remainingAP);
                 if (debuffAction != null)
@@ -1220,7 +1218,7 @@ namespace CompanionAI_v3.Planning.Plans
                 foreach (var enemy in enemies)
                 {
                     if (enemy == null || enemy.LifeState.IsDead) continue;
-                    if (CombatAPI.IsTargetImmuneToDamage(enemy, situation.Unit)) continue;
+                    if (CombatAPI.IsTargetOffLimits(enemy, situation.Unit)) continue;
 
                     if (!SpecialAbilityHandler.CanUseSpecialAbilityEffectively(ability, enemy, enemies))
                     {
@@ -1273,7 +1271,7 @@ namespace CompanionAI_v3.Planning.Plans
                 {
                     if (enemy == null || enemy.LifeState.IsDead) continue;
                     if (excludeTargetIds.Contains(enemy.UniqueId)) continue;
-                    if (CombatAPI.IsTargetImmuneToDamage(enemy, situation.Unit)) continue;
+                    if (CombatAPI.IsTargetOffLimits(enemy, situation.Unit)) continue;
 
                     var targetWrapper = new TargetWrapper(enemy);
                     string reason;

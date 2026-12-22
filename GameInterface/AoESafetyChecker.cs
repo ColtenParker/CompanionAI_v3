@@ -297,15 +297,20 @@ namespace CompanionAI_v3.GameInterface
             Vector3 targetPosition,
             List<BaseUnitEntity> allies)
         {
-            try
-            {
-                var settings = ModSettings.Instance?.GetOrCreateSettings(caster.UniqueId);
-                if (settings != null && !settings.AvoidFriendlyFire)
-                    return true;
-            }
-            catch { }
+            if (!AvoidsFriendlyFire(caster)) return true;
 
             float aoERadius = CombatAPI.GetAoERadius(ability);
+            if (aoERadius <= 0 && ScatterShotPredictor.AppliesTo(ability))
+            {
+                // Burst and scatter shots at a point: judge by the game's own scatter lines.
+                var forecast = ScatterShotPredictor.ForPoint(ability, caster, caster.Position, targetPosition);
+                if (forecast.Valid)
+                {
+                    if (!forecast.IsSafe && Main.IsDebugEnabled)
+                        Log.Engine.Debug($"[AOE] Scatter point unsafe: {ability.Name} at ({targetPosition.x:F1},{targetPosition.z:F1}) {forecast}");
+                    return forecast.IsSafe;
+                }
+            }
             if (aoERadius <= 0) return true;
 
             if (allies == null) return true;
@@ -363,6 +368,67 @@ namespace CompanionAI_v3.GameInterface
             return true;
         }
 
+        /// <summary>The caster's "avoid friendly fire" setting (on when it cannot be read).</summary>
+        public static bool AvoidsFriendlyFire(BaseUnitEntity caster)
+        {
+            if (caster == null) return true;
+            try
+            {
+                var settings = ModSettings.Instance?.GetOrCreateSettings(caster.UniqueId);
+                return settings == null || settings.AvoidFriendlyFire;
+            }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, "[AoESafety] reading AvoidFriendlyFire");
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// For a burst or scatter shot aimed at a unit from where the caster stands: when aiming straight at the
+        /// unit would hit allies but a nearby aim point would not, gives that point so the shot can be cast at
+        /// it instead. False when no change is needed or none is safe.
+        /// </summary>
+        public static bool TryGetScatterAimPoint(AbilityData ability, BaseUnitEntity caster, BaseUnitEntity target,
+            out Vector3 aimPoint)
+        {
+            aimPoint = default;
+            if (caster == null || target == null || !ScatterShotPredictor.AppliesTo(ability)) return false;
+            if (!AvoidsFriendlyFire(caster)) return false;
+            if (CombatAPI.GetAoERadius(ability) > 0) return false;
+
+            var direct = ScatterShotPredictor.ForUnitTarget(ability, caster, caster.Position, target);
+            if (!direct.Valid || direct.IsSafe) return false;
+            if (!ScatterShotPredictor.TryFindSafeAimPoint(ability, caster, caster.Position, target, out var best))
+                return false;
+            aimPoint = best.AimPoint;
+            return true;
+        }
+
+        /// <summary>
+        /// Allies caught by a line or a contour effect are accepted when each loses at most the caster's AllyHitHpShare
+        /// (character profile) of their current HP: a Zealot's Echo grazing the tank beside the boss is worth the hit on
+        /// the boss, the same Echo on a wounded ally is not.
+        /// </summary>
+        private static bool AllyHitsAcceptable(ContourEchoPredictor.Prediction echo, BaseUnitEntity caster)
+        {
+            float share = Characters.CharacterLayer.ProfileOf(caster).AllyHitHpShare;
+            foreach (var ally in echo.Allies)
+            {
+                // No figure is not "no damage": refuse rather than guess. A figure of 0 is harmless (armour absorbs the
+                // whole echo) only when the cast's own prediction worked; a failed prediction also reads 0.
+                if (!echo.AllyDamage.TryGetValue(ally, out int damage)) return false;
+                if (damage <= 0)
+                {
+                    if (echo.CastDamage > 0) continue;
+                    return false;
+                }
+                int hp = CombatAPI.GetActualHP(ally);
+                if (damage > hp * share) return false;
+            }
+            return true;
+        }
+
         public static bool IsAoESafeForUnitTarget(
             AbilityData ability,
             BaseUnitEntity caster,
@@ -379,13 +445,24 @@ namespace CompanionAI_v3.GameInterface
             BaseUnitEntity target,
             List<BaseUnitEntity> allies)
         {
-            try
+            // Who the game would really hit: a line that stops at the first creature in its path, and contour effects
+            // such as Thunderous Echo around the hit. Both are read from the game, for every ability.
+            var echo = ContourEchoPredictor.Predict(ability, fromPosition, casterEntity, target);
+            if (echo.Valid && echo.TargetBlocked)
             {
-                var settings = ModSettings.Instance?.GetOrCreateSettings(casterEntity.UniqueId);
-                if (settings != null && !settings.AvoidFriendlyFire)
-                    return true;
+                if (Main.IsDebugEnabled)
+                    Log.Engine.Debug($"[AOE] Unit-target safety: {ability.Name} -> {target?.CharacterName} blocked: something else is first in its path ({echo})");
+                return false;
             }
-            catch { }
+
+            if (!AvoidsFriendlyFire(casterEntity)) return true;
+
+            if (echo.Valid && echo.Allies.Count > 0 && !AllyHitsAcceptable(echo, casterEntity))
+            {
+                if (Main.IsDebugEnabled)
+                    Log.Engine.Debug($"[AOE] Unit-target safety: {ability.Name} -> {target?.CharacterName} blocked: hits allies too hard ({echo})");
+                return false;
+            }
 
             float aoERadius = CombatAPI.GetAoERadius(ability);
             if (aoERadius <= 0)
@@ -393,6 +470,25 @@ namespace CompanionAI_v3.GameInterface
                 var patternInfo = CombatAPI.GetPatternInfo(ability);
                 if (patternInfo != null && patternInfo.IsValid)
                     aoERadius = patternInfo.Radius;
+            }
+
+            if (aoERadius <= 0 && ScatterShotPredictor.AppliesTo(ability) && target != null)
+            {
+                // Burst and scatter shots: judge by the game's own scatter lines instead of a corridor guess.
+                var forecast = ScatterShotPredictor.ForUnitTarget(ability, casterEntity, fromPosition, target);
+                if (forecast.Valid)
+                {
+                    if (forecast.IsSafe) return true;
+                    // Aimed straight at the unit it would hit allies. From where the caster stands now, a nearby
+                    // aim point may spare them; the executor then casts at that point (TryGetScatterAimPoint).
+                    // Other positions are only judged by the straight aim, to keep position scoring cheap.
+                    bool atCaster = (fromPosition - casterEntity.Position).sqrMagnitude < 0.01f;
+                    if (atCaster && ScatterShotPredictor.TryFindSafeAimPoint(ability, casterEntity, fromPosition, target, out _))
+                        return true;
+                    if (Main.IsDebugEnabled)
+                        Log.Engine.Debug($"[AOE] Unit-target safety: {ability.Name} -> {target.CharacterName} blocked (scatter forecast {forecast})");
+                    return false;
+                }
             }
 
             var bpInfo = BlueprintCache.GetOrCache(ability);
@@ -593,7 +689,9 @@ namespace CompanionAI_v3.GameInterface
                 {
                     foreach (var chainTarget in chainTargets)
                     {
-                        if (chainTarget == target || chainTarget == caster) continue;
+                        // The caster counts: the game's chain can hop back onto it (no self exclusion in
+                        // AbilityDeliverChain or IsValidTargetForAttack).
+                        if (chainTarget == target) continue;
                         if (!chainTarget.IsInPlayerParty) continue;
                         if (CombatAPI.IsImmuneToFriendlyFire(chainTarget)) continue;
                         alliesHit++;
@@ -868,6 +966,7 @@ namespace CompanionAI_v3.GameInterface
             foreach (var primaryTarget in enemies)
             {
                 if (primaryTarget == null || !primaryTarget.IsConscious) continue;
+                if (CombatAPI.IsTargetOffLimits(primaryTarget, caster)) continue;
 
                 float distToCaster = CombatAPI.MetersToTiles(Vector3.Distance(caster.Position, primaryTarget.Position));
                 if (distToCaster > effectiveRange) continue;

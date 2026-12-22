@@ -198,12 +198,36 @@ namespace CompanionAI_v3.GameInterface
             try
             {
                 var (minDamage, maxDamage, _) = GetDamagePrediction(ability, target);
-                return (minDamage + maxDamage) / 2f;
+                // The prediction is per bullet; a burst lands several on the target.
+                return (minDamage + maxDamage) / 2f * ScatterShotPredictor.ShotsWorth(ability, target);
             }
             catch
             {
                 return Settings.SC.FallbackEstimateDamage;
             }
+        }
+
+        /// <summary>The enemy's strongest weapon attack against the unit, by the game's own damage prediction.</summary>
+        public static float StrongestAttackOn(BaseUnitEntity enemy, BaseUnitEntity unit)
+        {
+            float best = 0f;
+            try
+            {
+                var abilities = enemy?.Abilities?.Enumerable;
+                if (abilities == null) return 0f;
+                foreach (var ability in abilities)
+                {
+                    var data = ability?.Data;
+                    if (data == null || data.Weapon == null) continue;
+                    float dmg = EstimateDamage(data, unit);
+                    if (dmg > best) best = dmg;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, $"[CombatAPI] damage estimate failed: {enemy?.CharacterName} -> {unit?.CharacterName}");
+            }
+            return best;
         }
 
         #endregion

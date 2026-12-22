@@ -138,7 +138,7 @@ namespace CompanionAI_v3.Analysis
 
             situation.MinSafeDistance = situation.WeaponRange.ClampedMinSafeDistance;
 
-            if (situation.CharacterSettings?.EnableWeaponSetRotation == true &&
+            if (Characters.CharacterLayer.UsesWeaponSets(unit) &&
                 CombatAPI.HasMultipleWeaponSets(unit))
             {
                 AnalyzeWeaponSets(situation, unit);
@@ -182,6 +182,8 @@ namespace CompanionAI_v3.Analysis
         private void AnalyzeBattlefield(Situation situation, BaseUnitEntity unit)
         {
             situation.Enemies = CombatAPI.GetEnemies(unit);
+            // Before anything reads IsTargetOffLimits for this unit (NearestAllowedEnemy, hittable, planners).
+            TargetScorer.RefreshFeedHoldBack(situation);
 
             situation.Allies = CombatAPI.GetAllies(unit);
 
@@ -192,6 +194,8 @@ namespace CompanionAI_v3.Analysis
                     situation.CombatantAllies.Add(situation.Allies[i]);
             }
 
+            // Nearest threat: a held-back feeder still counts here, so retreat and safety checks keep seeing it.
+            // Code that wants something to attack or walk to uses NearestAllowedEnemy.
             situation.NearestEnemy = CollectionHelper.MinByWhere(situation.Enemies,
                 e => !e.LifeState.IsDead && !CombatAPI.IsTargetImmuneToDamage(e, unit),
                 e => CombatCache.GetDistance(unit, e));
@@ -284,9 +288,9 @@ namespace CompanionAI_v3.Analysis
             {
                 if (enemy == null || enemy.LifeState.IsDead) continue;
 
-                if (CombatAPI.IsTargetImmuneToDamage(enemy, unit))
+                if (CombatAPI.IsTargetOffLimits(enemy, unit))
                 {
-                    Log.Analysis.Debug($"[Analyzer] {enemy.CharacterName} IMMUNE to damage — excluded from hittable");
+                    Log.Analysis.Debug($"[Analyzer] {enemy.CharacterName} off limits (damage-immune or held back) — excluded from hittable");
                     continue;
                 }
 
@@ -451,7 +455,7 @@ namespace CompanionAI_v3.Analysis
                     {
                         if (enemy == null || enemy.LifeState.IsDead) continue;
                         if (situation.HittableEnemies.Contains(enemy)) continue;
-                        if (CombatAPI.IsTargetImmuneToDamage(enemy, unit)) continue;
+                        if (CombatAPI.IsTargetOffLimits(enemy, unit)) continue;
 
                         var targetWrapper = new TargetWrapper(enemy);
 
@@ -503,7 +507,7 @@ namespace CompanionAI_v3.Analysis
             var effectiveRole = role == AIRole.Auto ? AIRole.DPS : role;
             situation.BestTarget = situation.HittableEnemies.Count > 0
                 ? TargetScorer.SelectBestEnemy(situation.HittableEnemies, situation, effectiveRole)
-                : situation.NearestEnemy;
+                : NearestAllowedEnemy(situation, unit);
 
             situation.PrimaryAttack = SelectPrimaryAttack(situation, unit);
 
@@ -513,6 +517,19 @@ namespace CompanionAI_v3.Analysis
             }
 
             ComputeBypassGateScores(situation, effectiveRole);
+
+            // Class and character rules (Characters/): e.g. the Zealot's Ardour and Unchained Punishment gates.
+            Characters.CharacterLayer.OnSituation(situation);
+        }
+
+        /// <summary>Nearest living enemy this unit may attack or walk to (CombatAPI.IsTargetOffLimits); null if none.</summary>
+        public static BaseUnitEntity NearestAllowedEnemy(Situation situation, BaseUnitEntity unit)
+        {
+            if (situation.NearestEnemy == null || !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, unit))
+                return situation.NearestEnemy;
+            return CollectionHelper.MinByWhere(situation.Enemies,
+                e => e != null && !e.LifeState.IsDead && !CombatAPI.IsTargetOffLimits(e, unit),
+                e => CombatCache.GetDistance(unit, e));
         }
 
         private static void ComputeBypassGateScores(Situation situation, AIRole effectiveRole)

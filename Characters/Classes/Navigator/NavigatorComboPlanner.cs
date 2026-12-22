@@ -9,8 +9,9 @@ using CompanionAI_v3.Core;
 using CompanionAI_v3.Data;
 using CompanionAI_v3.GameInterface;
 using CompanionAI_v3.Logging;
+using CompanionAI_v3.Planning.Planners;
 
-namespace CompanionAI_v3.Planning.Planners
+namespace CompanionAI_v3.Characters.Navigator
 {
     /// <summary>
     /// Navigator damage first. Cassia is an Officer/Grand Strategist on paper, but her Navigator powers out-damage
@@ -33,10 +34,10 @@ namespace CompanionAI_v3.Planning.Planners
     /// </summary>
     public static class NavigatorComboPlanner
     {
-        private const string LidlessStareGuid = "b932b545f5d8460ab562b0003294e775";
-        private const string ImmolateTheSoulGuid = "08767fbd714148ae88d5b1daf1dbc327";
-        private const string WakingNightmareGuid = "3db1b866b28e4256b359b89f45a6f38a";
-        private const string NothingButANavigatorGuid = "84927ce321304848a1e3ce85cd69d803";
+        internal const string LidlessStareGuid = "b932b545f5d8460ab562b0003294e775";
+        internal const string ImmolateTheSoulGuid = "08767fbd714148ae88d5b1daf1dbc327";
+        internal const string WakingNightmareGuid = "3db1b866b28e4256b359b89f45a6f38a";
+        internal const string NothingButANavigatorGuid = "84927ce321304848a1e3ce85cd69d803";
 
         /// <summary>How much more expected damage counts as clearly better (5%).</summary>
         private const float DamageMargin = 1.05f;

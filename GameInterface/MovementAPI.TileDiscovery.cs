@@ -6,6 +6,9 @@ using Kingmaker.EntitySystem.Entities;
 using Kingmaker.Pathfinding;
 using Kingmaker.UnitLogic.Parts;
 using Pathfinding;
+using UnityEngine;
+using Kingmaker.Utility;
+using Kingmaker.View.Covers;
 using CompanionAI_v3.Logging;
 
 namespace CompanionAI_v3.GameInterface
@@ -44,6 +47,72 @@ namespace CompanionAI_v3.GameInterface
         #endregion
 
         #region Tile Discovery
+
+        /// <summary>Farthest walking cost, in movement points, that WalkingCostsTo explores from the target.</summary>
+        public const float MaxWalkingCostSearch = 40f;
+
+        /// <summary>
+        /// Walking cost (movement points, the game's own path cost without the threatened-area extra) from the target to
+        /// every cell within maxCost, for this unit's movement. Links are two-way with equal cost (WarhammerNodeLink), so it
+        /// is also the cost from each cell to the target: the real distance where walls or floors make the straight line
+        /// meaningless. Enemy bodies block (as for the unit's own walk), the target's own included, so a target bigger
+        /// than one cell is searched from the free cell beside its body nearest the unit, plus one step. Empty when the
+        /// search fails.
+        /// </summary>
+        public static Dictionary<GraphNode, float> WalkingCostsTo(BaseUnitEntity unit, BaseUnitEntity target,
+            float maxCost = MaxWalkingCostSearch)
+        {
+            var costs = new Dictionary<GraphNode, float>();
+            try
+            {
+                var agent = unit?.View?.MovementAgent;
+                if (agent == null || target == null) return costs;
+                var service = TurnBasedPathfindingService.Instance;
+                int body = 0;
+                foreach (var _ in target.GetOccupiedNodes()) body++;
+                Vector3 start = target.Position;
+                float offset = 0f;
+                if (body > 1)
+                {
+                    var seed = FreeCellBeside(target, unit);
+                    if (seed == null) return costs;
+                    start = seed.Vector3Position;
+                    offset = 1f;
+                }
+                var cells = service.FindAllReachableTiles_Blocking(agent, start, maxCost, ignoreThreateningAreaCost: true);
+                if (cells == null) return costs;
+                foreach (var kvp in cells) costs[kvp.Key] = kvp.Value.Length + offset;
+            }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, $"[MovementAPI] WalkingCostsTo failed: {unit?.CharacterName} -> {target?.CharacterName}");
+                costs.Clear();
+            }
+            return costs;
+        }
+
+        /// <summary>A walkable cell touching the target's body, free or held by the mover itself, the one nearest the mover.</summary>
+        private static CustomGridNodeBase FreeCellBeside(BaseUnitEntity unit, BaseUnitEntity mover)
+        {
+            Vector3 toward = mover.Position;
+            var bodyCells = new HashSet<CustomGridNodeBase>();
+            foreach (var n in unit.GetOccupiedNodes()) if (n != null) bodyCells.Add(n);
+            CustomGridNodeBase best = null;
+            float bestDist = float.MaxValue;
+            foreach (var cell in bodyCells)
+            {
+                for (int dir = 0; dir < 8; dir++)
+                {
+                    var next = cell.GetNeighbourAlongDirection(dir);
+                    if (next == null || bodyCells.Contains(next) || !next.Walkable) continue;
+                    var occupants = next.GetAllUnits();
+                    if (occupants != null && occupants.Length > 0 && !(occupants.Length == 1 && occupants[0] == mover)) continue;
+                    float d = Vector3.Distance(next.Vector3Position, toward);
+                    if (d < bestDist) { bestDist = d; best = next; }
+                }
+            }
+            return best;
+        }
 
         public static Dictionary<GraphNode, WarhammerPathPlayerCell> FindAllReachableTilesSync(
             BaseUnitEntity unit,

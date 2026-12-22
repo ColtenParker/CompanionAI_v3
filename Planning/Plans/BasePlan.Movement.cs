@@ -402,9 +402,7 @@ namespace CompanionAI_v3.Planning.Plans
         protected virtual TurnPlan ExecuteWeaponSwitchPhase(PlanContext ctx)
         {
             var situation = ctx.Situation;
-            if (situation.WeaponRotationAvailable
-                && (!situation.HasHittableEnemies || ShouldSwitchForEffectiveness(situation))
-                && ShouldSwitchFirst(situation))
+            if (WantsWeaponSwitchFirst(situation))
             {
                 var switchActions = PlanWeaponSetRotationAttack(situation, ref ctx.RemainingAP);
                 if (switchActions.Count > 0)
@@ -687,7 +685,7 @@ namespace CompanionAI_v3.Planning.Plans
 
             if (includeFallbackDebuff && !didPlanAttack && remainingAP >= 1f
                 && situation.AvailableDebuffs.Count > 0 && situation.NearestEnemy != null
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 var debuffAction = PlanDebuff(situation, situation.NearestEnemy, ref remainingAP);
                 if (debuffAction != null)

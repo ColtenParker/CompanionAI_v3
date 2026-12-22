@@ -74,7 +74,6 @@ namespace CompanionAI_v3.Settings
 
         public bool UsePredictiveMovement { get; set; } = true;
 
-        public bool EnableWeaponSetRotation { get; set; } = false;
 
         public bool EnableLLMJudge { get; set; } = false;
     }
@@ -392,7 +391,6 @@ namespace CompanionAI_v3.Settings
                     UseKillSimulator = DefaultSettings.UseKillSimulator,
                     UseAoEOptimization = DefaultSettings.UseAoEOptimization,
                     UsePredictiveMovement = DefaultSettings.UsePredictiveMovement,
-                    EnableWeaponSetRotation = DefaultSettings.EnableWeaponSetRotation,
                     EnableLLMJudge = DefaultSettings.EnableLLMJudge
                 };
                 perSave.CharacterSettings[characterId] = settings;
