@@ -15,27 +15,14 @@ namespace CompanionAI_v3.GameInterface
     {
         #region Position Evaluation
 
-        // Perf 진단. Stopwatch.GetTimestamp ~30ns/call → 500 LOS call 측정 오버헤드 ≈ 30μs (전체 50ms 의 0.06%).
-        // Main thread 단일 호출 가정 — Unity coroutine 안 sequential 호출이므로 thread-safety 불요.
         private static long _perfLosTicks;
         private static int _perfLosCount;
 
         // Plan-scope dedup cache.
-        // 진단 (v3.117.37-38) 결과: 한 plan 안에서 TacticalOptionEvaluator + MovementPlanner 가
-        // 동일 인자 (key, unit, enemies, MP, ranges, goal) 로 EvaluateAllPositions 를 2-4회 호출.
-        // 실측: 카시아 turn 1×335ms × 4회 = 1.4초 / turn. dedup 시 ~1초 절감.
         //
-        // 안전 마진:
-        //   1) hash 만으로는 충돌 risk → unit+enemies reference + value 비교로 false hit 차단
-        //   2) caller mutation (TacticalOptionEvaluator.cs:335 `score.HittableEnemyCount=1`) 격리:
-        //      cache 저장 시 deep clone snapshot, cache hit 시도 deep clone return
-        //   3) invalidation: turn 시작 (TurnOrchestrator.ClearAll), caster 이동 (ActionExecutor.InvalidateCaster)
         private sealed class EvalSnapshot
         {
             public BaseUnitEntity Unit;
-            // v3.117.42: List reference 대신 count 만 저장. SituationAnalyzer 가 같은 list 를
-            //   재사용하며 Clear → Add 패턴이라 reference 보유 시 외부 mutation 노출 (Count=0 reject).
-            //   적 set 동일성은 argKey 의 enemies content hash 가 보장.
             public int EnemiesCount;
             public MovementGoal Goal;
             public float TargetDistance;
@@ -46,19 +33,11 @@ namespace CompanionAI_v3.GameInterface
         }
         private static readonly Dictionary<long, EvalSnapshot> _evalCache = new Dictionary<long, EvalSnapshot>();
 
-        // v3.117.52 진단: dedup cache plan 단위 hit/miss 카운터.
         public static int EvalCacheHits;
         public static int EvalCacheMisses;
 
-        // FindRanged call counter (FindRangedAttackPositionSync cache HIT/MISS 모니터링용 동반 카운터).
         public static int FindRangedCalls;
 
-        // v3.117.54: FindRangedAttackPositionSync 전체 결과 plan-scope 캐시 (후처리 포함).
-        // 측정 (v3.117.53): 한 호출당 1.5초, 후처리 80% 차지. dedup cache 가 EvaluateAllPositions 만 잡고
-        // 후처리 (LowHPTargetBonus / AoE coverage / HitChance 등) 는 매번 재계산. 결과 전체 캐싱으로 호출 2번 → 1번.
-        // Key: 모든 인자 포함 (unit, enemies content, weaponRange, minSafeDistance, predictedMP, role, lastMoveOrigin, situation ref).
-        // Cache hit 시 best PositionScore Clone 반환 — null 도 캐싱.
-        // Invalidation: ClearEvaluationCache 와 동일 (turn 시작 + caster move 등).
         public struct BestPositionKey : System.IEquatable<BestPositionKey>
         {
             public int UnitId;
@@ -100,16 +79,11 @@ namespace CompanionAI_v3.GameInterface
             public override bool Equals(object obj) => obj is BestPositionKey k && Equals(k);
         }
 
-        // CacheEntry — null 결과도 명시적으로 캐싱하기 위해 wrapper (Dictionary 가 null value 허용하지만 명시).
         public sealed class BestPositionCacheEntry { public PositionScore Result; }
         public static readonly Dictionary<BestPositionKey, BestPositionCacheEntry> FindRangedCache = new Dictionary<BestPositionKey, BestPositionCacheEntry>();
         public static int FindRangedCacheHits;
         public static int FindRangedCacheMisses;
 
-        // v3.117.56: FindMeleeAttackPositionSync 전체 결과 plan-scope 캐시.
-        // FindRanged 와 동일 패턴 — 같은 plan 안에서 TacticalOpt (Option B 평가) + MovementPlanner (PlanMoveToEnemy 근접 경로)
-        // + MovementPlanner (gap closer approach/landing) 가 자주 같은 인자로 호출. 단일 target 기반이라
-        // EnemiesHash 외에 TargetId 별도 키 필드.
         public struct MeleePositionKey : System.IEquatable<MeleePositionKey>
         {
             public int UnitId;
@@ -156,8 +130,6 @@ namespace CompanionAI_v3.GameInterface
         public static int FindMeleeCacheHits;
         public static int FindMeleeCacheMisses;
 
-        // v3.117.56: FindRetreatPositionSync (8-arg overload) 전체 결과 plan-scope 캐시.
-        // 5-arg overload 는 8-arg 를 default arg 로 호출하므로 동일 캐시 적용. lastMoveOrigin 파라미터 없음 (의도된 설계).
         public struct RetreatPositionKey : System.IEquatable<RetreatPositionKey>
         {
             public int UnitId;
@@ -204,10 +176,6 @@ namespace CompanionAI_v3.GameInterface
         public static int FindRetreatCacheHits;
         public static int FindRetreatCacheMisses;
 
-        /// <summary>
-        /// enemies 의 content hash — list reference 가 변해도 같은 적 set 이면 같은 hash.
-        /// dedup cache 의 hash 함수와 동일 (재사용 패턴).
-        /// </summary>
         public static long ComputeEnemiesContentHash(System.Collections.Generic.List<BaseUnitEntity> enemies)
         {
             unchecked
@@ -223,11 +191,16 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>Plan-scope dedup cache 무효화. 턴 시작 + caster 이동 후 호출.</summary>
         public static void ClearEvaluationCache()
         {
             int beforeSize = _evalCache.Count;
-            if (beforeSize == 0) { _evalCache.Clear(); return; }  // 빈 cache clear 는 로그 skip
+            if (beforeSize == 0)  // nothing worth logging, but the whole-result caches can still hold entries
+            {
+                FindRangedCache.Clear();
+                FindMeleeCache.Clear();
+                FindRetreatCache.Clear();
+                return;
+            }
             int frame = UnityEngine.Time.frameCount;
             string callers;
             try
@@ -259,9 +232,6 @@ namespace CompanionAI_v3.GameInterface
         }
 
         // ─────────────────────────────────────────────────────────────────────
-        // 동기/증분 평가 공유 헬퍼 — 캐시 key/조회/저장 일관성 보장 (양 경로 동일 동작 필수).
-        // 증분 경로(Begin/IncrementalStep)는 프레임 분산용 — TurnOrchestrator 가 시간예산만큼
-        // 호출(PrecomputePositions phase). 동기 EvaluateAllPositions 는 증분을 한 번에 완주.
         // ─────────────────────────────────────────────────────────────────────
 
         private static long ComputeEvalArgKey(BaseUnitEntity unit, int reachableTileCount, List<BaseUnitEntity> enemies, int enemyCount, MovementGoal goal, float targetDistance, float minSafeDistance)
@@ -338,9 +308,6 @@ namespace CompanionAI_v3.GameInterface
             };
         }
 
-        /// <summary>
-        /// 위치 평가 증분 상태 — 프레임 분산용. Done=true 면 Result 사용 가능.
-        /// </summary>
         public class EvalState
         {
             public long ArgKey;
@@ -356,14 +323,11 @@ namespace CompanionAI_v3.GameInterface
             public List<PositionScore> Scores;
             public bool Done;
             public List<PositionScore> Result;
+            public FrontlineExposureContext Frontline;
             public string Callers;
             public long StartTicks;
         }
 
-        /// <summary>
-        /// 증분 평가 시작 — argKey 계산 + 캐시 조회. HIT 이면 즉시 Done(Result=clone).
-        /// MISS 면 타일 스냅샷 후 진행 준비(Done=false). 이후 EvaluateAllPositionsIncrementalStep 반복.
-        /// </summary>
         public static EvalState BeginEvaluateAllPositions(
             BaseUnitEntity unit,
             Dictionary<GraphNode, WarhammerPathAiCell> reachableTiles,
@@ -399,16 +363,13 @@ namespace CompanionAI_v3.GameInterface
                 ReachableTileCount = reachableTiles.Count,
                 NextTileIndex = 0,
                 Scores = new List<PositionScore>(),
+                Frontline = BuildFrontlineExposure(unit, enemies),
                 Done = false,
                 Callers = callers,
                 StartTicks = Stopwatch.GetTimestamp()
             };
         }
 
-        /// <summary>
-        /// 증분 한 스텝 — budgetMs 동안 타일 처리(타일별 독립 → 슬라이스 안전, 결과 동일).
-        /// 완료 시 캐시 저장 + Result 설정 후 true 반환. budgetMs=float.MaxValue 면 한 번에 완주(동기).
-        /// </summary>
         public static bool EvaluateAllPositionsIncrementalStep(EvalState state, float budgetMs)
         {
             if (state == null || state.Done) return true;
@@ -428,10 +389,9 @@ namespace CompanionAI_v3.GameInterface
                 if (node == null || !cell.IsCanStand)
                     continue;
 
-                var score = EvaluatePosition(state.Unit, node, cell, state.Enemies, state.Goal, state.TargetDistance, state.MinSafeDistance);
+                var score = EvaluatePosition(state.Unit, node, cell, state.Enemies, state.Goal, state.TargetDistance, state.MinSafeDistance, state.Frontline);
                 state.Scores.Add(score);
 
-                // 예산 소진 시 양보 (다음 프레임 재개). 최소 1타일은 진행.
                 if ((Stopwatch.GetTimestamp() - stepStart) >= budgetTicks)
                     return false;
             }
@@ -446,7 +406,6 @@ namespace CompanionAI_v3.GameInterface
             return true;
         }
 
-        // 진단용 caller stack (3 depth). 비용 있어 평가 1회당 1번만.
         private static string GetEvalCallerStack()
         {
             try
@@ -469,23 +428,14 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ Phase B: 턴 시작 시 무거운 RangedAttackPosition 평가를 미리 (증분) 데우기 위한 EvalState 생성.
-        /// plan 의 FindRangedAttackPositionSync 와 동일 인자(reachableTiles/enemies/weaponRange/minSafe)로
-        /// argKey 일치 → plan 이 cache HIT 으로 즉시 진행. 불일치(R&G 등 MP 변동)면 plan 이 동기 계산(무해 폴백).
-        /// aiCells 빌드는 FindRangedAttackPositionSync(30-99)와 동일 로직 — 변경 시 양쪽 동기화 필요.
-        /// </summary>
         public static EvalState BeginPrecompute(BaseUnitEntity unit, CompanionAI_v3.Analysis.Situation situation)
         {
             if (unit == null || situation == null || situation.Enemies == null || situation.Enemies.Count == 0)
                 return null;
 
-            // 무기 로테이션 시 plan(TacticalOptionEvaluator:360-379)이 weaponRange 를 조정 → argKey 불일치 위험.
-            // precompute 스킵 → 동기 계산 폴백(무해). 비-로테이션 유닛(대부분)만 precompute.
             if (situation.WeaponRotationAvailable && situation.HasWeaponSwitchBonus && !situation.HasAttackedThisTurn)
                 return null;
 
-            // ★ predictedMP/weaponRange 는 plan(TacticalOptionEvaluator:382, 350-353)과 동일해야 argKey(_evalCache) 일치.
             float predictedMP = situation.MPBuffExpectedRecovery > 0 ? situation.MPBuffExpectedRecovery : 0f;
             var tiles = predictedMP > 0
                 ? FindAllReachableTilesWithThreatsSync(unit, predictedMP)
@@ -524,9 +474,6 @@ namespace CompanionAI_v3.GameInterface
             if (unit == null || reachableTiles == null || reachableTiles.Count == 0)
                 return scores;
 
-            // 증분 경로를 한 번에 완주 — 동기/증분 단일 코드 경로 (BeginEvaluateAllPositions +
-            // EvaluateAllPositionsIncrementalStep). budgetMs=MaxValue → 한 프레임에 전부 계산(기존 동작).
-            // 프레임 분산은 TurnOrchestrator 가 같은 Begin/Step 을 시간예산으로 호출(PrecomputePositions).
             var state = BeginEvaluateAllPositions(unit, reachableTiles, enemies, goal, targetDistance, minSafeDistance);
             while (!EvaluateAllPositionsIncrementalStep(state, float.MaxValue)) { }
             return state.Result ?? scores;
@@ -539,7 +486,8 @@ namespace CompanionAI_v3.GameInterface
             List<BaseUnitEntity> enemies,
             MovementGoal goal,
             float targetDistance = 10f,
-            float minSafeDistance = 5f)
+            float minSafeDistance = 5f,
+            FrontlineExposureContext frontline = null)
         {
             var score = new PositionScore
             {
@@ -553,15 +501,11 @@ namespace CompanionAI_v3.GameInterface
             if (enemies == null || enemies.Count == 0)
                 return score;
 
-            // ★ v3.111.1 Phase 6: CoverScore 공격자 관점 재설계.
-            // 기존 [None=0, Half=15, Full=30, Invisible=40] 방어 aggregate → HideScore와 중복.
-            // 신: 게임 fireCoverValues [None=1.0, Half=0.02, Full=0.0004, Invisible=0] 반영 — 공격 효율.
-            // 적의 cover가 높을수록 우리 공격 효율 ↓. 평균 × 30으로 스케일 (0~30 범위).
             float fireEfficiencySum = 0f;
             float nearestEnemyDist = float.MaxValue;
             bool hasAnyLos = false;
-            int hittableFromLos = 0;  // ★ v3.8.78: LOS 기반 hittable count (CountHittable 중복 제거)
-            int validEnemyCount = 0;  // ★ v3.9.26: 유효 적 수 (dead/null 제외)
+            int hittableFromLos = 0;
+            int validEnemyCount = 0;
 
             foreach (var enemy in enemies)
             {
@@ -572,7 +516,6 @@ namespace CompanionAI_v3.GameInterface
 
                 validEnemyCount++;
 
-                // ★ v3.6.1: 타일 단위로 변환 (minSafeDistance가 타일 단위)
                 float dist = CombatAPI.MetersToTiles(Vector3.Distance(node.Vector3Position, enemy.Position));
                 if (dist < nearestEnemyDist) nearestEnemyDist = dist;
 
@@ -587,10 +530,9 @@ namespace CompanionAI_v3.GameInterface
                     if (coverType != LosCalculations.CoverType.Invisible)
                     {
                         hasAnyLos = true;
-                        hittableFromLos++;  // ★ v3.8.78: LOS 있으면 hittable 카운트
+                        hittableFromLos++;
                     }
 
-                    // coverType 기반 fire efficiency 누적 (LOS 대칭 가정 — 벽 기반 cover는 양방향 동일)
                     float fireEff = 0f;
                     switch (coverType)
                     {
@@ -607,25 +549,17 @@ namespace CompanionAI_v3.GameInterface
                 catch { }
             }
 
-            // ★ v3.111.1 Phase 6: 공격자 관점 fire efficiency 평균 × 30.
-            // 0~30 범위 (모두 완전 노출 = 30, 모두 Full cover = ~0.01).
             float avgFireEff = validEnemyCount > 0 ? fireEfficiencySum / validEnemyCount : 0f;
             score.CoverScore = avgFireEff * 30f;
             score.HasLosToEnemy = hasAnyLos;
-            score.HittableEnemyCount = hittableFromLos;  // ★ v3.8.78: LOS 기반 hittable count
+            score.HittableEnemyCount = hittableFromLos;
 
-            // ★ v3.111.0 Phase 5: predictedMoves 주어지면 ensured cover (적 예상 이동 후에도 유지되는 엄폐),
-            //   없으면 Phase 1a fallback (적 현재 위치 기반).
-            // _currentPredictedMoves는 SituationAnalyzer가 턴 시작 시 SetPredictedMoves로 설정.
             var pm = _currentPredictedMoves;
             var hideComponents = pm != null
                 ? TileScorerPort.GetEnsuredCoverComponents(node, unit.SizeRect, enemies, pm)
                 : TileScorerPort.GetHideScoreComponents(node, unit.SizeRect, enemies);
             score.ApplyHideComponents(hideComponents);
 
-            // ★ v3.110.20 Phase 2: 적별 Turn Threat Score 합산.
-            // 게임 EnemyThreatScore 패턴 — 각 적이 이 턴에 이 위치를 공격 가능한가.
-            // threatRange (게임 학습 + 무기 사거리) + AP_Blue 기반.
             float turnThreatSum = 0f;
             foreach (var enemy in enemies)
             {
@@ -634,23 +568,16 @@ namespace CompanionAI_v3.GameInterface
             }
             score.EnemyTurnThreatSum = turnThreatSum;
 
-            // ★ v3.110.15: ExposureScore — "이 위치를 공격 가능한 적 수"를 페널티화.
-            // hittableFromLos는 대칭 LOS(enemyNode → node) 계산이라 "적→자신 LOS 수"와 동일.
+            // Single-tile callers (EvaluateCurrentPosition) pass no precomputed context: build it here, once.
+            if (frontline == null) frontline = BuildFrontlineExposure(unit, enemies);
+            score.FrontlineExposurePenalty = GetFrontlineExposurePenalty(frontline, node.Vector3Position);
+
             //
-            // 공식: sqrt(exposed) × 10
-            //   1명: 10, 3명: 17, 5명: 22, 8명: 28, 10명: 32, 15명: 39, 20명: 45
-            // 이전 v3.110.15a 공식 `min(hittable, 5) × 5`는 대부분 전장에서 5+ 노출이라 모두 cap=25로
-            // saturate → 변별력 0. 실증 로그 27건 전부 -25.0 동일.
             //
-            // sqrt 감쇠로 cap 제거. 많은 적에 노출될수록 더 큰 페널티지만 증가율 감소.
-            // Attack score(53 평균, 83 최대)와 균형 — 충분히 유의미하되 공격 기회를 완전히 포기시키진 않음.
-            // InfluenceMap threat축의 원래 의도를 게임 API로 정확히 구현 (벽/고저차/엄폐 자동 반영).
             score.ExposureScore = hittableFromLos > 0
                 ? Mathf.Sqrt(hittableFromLos) * 10f
                 : 0f;
 
-            // ★ v3.110.22 Phase 4: StayingAwayScore — 적 이동능력 반영 안전거리.
-            //   goal별 가중치: Retreat/FindCover 적극적 거리 유지, 근접 approach는 낮음.
             score.StayingAwayScore = TileScorerPort.GetStayingAwayScore(node, unit, enemies);
             float stayingWeight;
             switch (goal)
@@ -659,7 +586,7 @@ namespace CompanionAI_v3.GameInterface
                 case MovementGoal.FindCover:            stayingWeight = 30f; break;
                 case MovementGoal.RangedAttackPosition: stayingWeight = 25f; break;
                 case MovementGoal.MaintainDistance:     stayingWeight = 20f; break;
-                default:                                 stayingWeight = 10f; break;  // Approach/AttackPosition 등 근접 계열
+                default:                                 stayingWeight = 10f; break;
             }
             score.StayingAwayBonus = score.StayingAwayScore * stayingWeight;
 
@@ -693,19 +620,10 @@ namespace CompanionAI_v3.GameInterface
 
                     if (nearestEnemyDist < minSafeDistance)
                     {
-                        // 안전 거리 미만 = 위험 (변경 없음)
                         score.DistanceScore = -50f + nearestEnemyDist * 5f;
                     }
                     else if (nearestEnemyDist <= weaponRange)
                     {
-                        // ★ v3.110.8: 게임 공식 일치 — RuleCalculateAbilityDistanceFactor에 따르면
-                        //   d ≤ MaxD/2 → DistanceFactor 1.0 (풀 명중률, hitChance ≈ (BS+30)×1.0)
-                        //   d ≤ MaxD   → DistanceFactor 0.5 (반토막, hitChance ≈ (BS+30)×0.5)
-                        // optimalRatio = 0.5 (game MaxD/2) + weaponRange 기준 정규화 (minSafe 배제).
-                        // 이전 (v3.9.48 ~ v3.110.7): optimalRatio=0.6 + minSafe 정규화 → optimal d = minSafe + 0.6×(MaxD-minSafe).
-                        // 예: MaxD=15, minSafe=5 → optimal d=11. 그러나 게임 공식 optimal = MaxD/2 = 7.5타일.
-                        // 즉 이전 공식은 게임 공식보다 3.5타일 멀리 최적점 설정 → DistanceFactor 0.5 영역(반토막 명중률) 선호 버그.
-                        // 이차 감쇠 형태는 유지 (tie-break 연속성).
                         float distRatio = weaponRange > 0.1f ? (nearestEnemyDist / weaponRange) : 0.5f;
                         float optimalRatio = 0.5f;
                         float deviation = Math.Abs(distRatio - optimalRatio);
@@ -713,7 +631,6 @@ namespace CompanionAI_v3.GameInterface
                     }
                     else
                     {
-                        // 무기 사거리 초과 = 접근 필요
                         score.DistanceScore = Math.Max(0f, 10f - (nearestEnemyDist - weaponRange) * 2f);
                     }
                     break;
@@ -724,15 +641,7 @@ namespace CompanionAI_v3.GameInterface
             if (hasAnyLos && nearestEnemyDist <= targetDistance)
                 score.AttackScore = 20f;
 
-            // ★ v3.9.50: Hittable 적 수 보너스 — 공격 가능 위치에 적극적 보너스
-            // 방어 패널티만 있고 공격 기회 보너스가 없으면 항상 후퇴가 유리해짐
             //
-            // ★ v3.110.9: 포화 곡선으로 변경. 이전 hittable × 8 선형 → hittable 16명이면 +128점
-            //   단일 축이 총점의 35~45% 지배 → "멀리서 많이 보이는 위치" 절대 선호 (근거리 소수 커버 밀림).
-            // 현재: 1~3명 강보상(+10/명), 4명+부터 sqrt 감쇠.
-            //   1명→10, 3명→30, 6명→44, 16명→59.
-            //   16명 대 1명 비중 128:8 = 16배 → 60:10 = 6배로 축소.
-            //   AoE multi-hit 기회는 여전히 선호하되 과도한 독주는 완화.
             if (hittableFromLos > 0)
             {
                 int hc = hittableFromLos;

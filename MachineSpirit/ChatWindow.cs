@@ -21,7 +21,7 @@ namespace CompanionAI_v3.MachineSpirit
         private static int _lastMessageCount;
         private static int _lastMsgTextLen;
 
-        // ★ v3.66.0: Windows-style edge/corner resize
+        // Windows-style edge/corner resize
         [Flags]
         private enum ResizeDir { None = 0, Top = 1, Bottom = 2, Left = 4, Right = 8 }
 
@@ -30,7 +30,6 @@ namespace CompanionAI_v3.MachineSpirit
         private static Vector2 _pendingPosDelta;
         private const float EDGE = 14f; // edge drag zone thickness
         private const float CORNER = 24f; // corner drag zone size
-        // 배율 미적용 기준값 — 사용 시 UIStyles.Sd() 로 스케일한다 (고배율에서 최소폭이 상대적으로 좁아지던 문제)
         private const float MIN_W = 280f, MIN_H = 250f;
         private const float MAX_W = 800f, MAX_H = 1000f;
 
@@ -149,7 +148,7 @@ namespace CompanionAI_v3.MachineSpirit
         private static void DrawWindow(List<ChatMessage> chatHistory)
         {
             // Title bar
-            // ★ v3.70.0: Title with knowledge indexing progress
+            // Title with knowledge indexing progress
             string titleExtra = "";
             if (Knowledge.KnowledgeIndex.IsIndexing)
             {
@@ -237,7 +236,7 @@ namespace CompanionAI_v3.MachineSpirit
             GUI.Label(new Rect(_windowRect.width - gs - 2, _windowRect.height - gs - 2, gs, gs),
                 "<color=#ffffff20>\u25e2</color>", _gripStyle);
 
-            // ★ Edge/corner resize detection (window-local coords)
+            // Edge/corner resize detection (window-local coords)
             HandleResizeEvents();
 
             // Draggable (disabled while resizing)

@@ -10,12 +10,7 @@ using CompanionAI_v3.Logging;
 namespace CompanionAI_v3.Diagnostics
 {
     /// <summary>
-    /// ★ v3.20.0: 전투 리포트 JSON 내보내기
     ///
-    /// 출력 파일:
-    ///   {ModPath}/combat_reports/current_combat.json  ← 진행 중 실시간 덮어쓰기 (매 턴 갱신)
-    ///   {ModPath}/combat_reports/{id}_summary.json    ← 전투 종료 시 최종본 (2~3KB)
-    ///   {ModPath}/combat_reports/{id}_full.json       ← 전투 종료 시 전체 상세
     /// </summary>
     public static class CombatReportExporter
     {
@@ -26,10 +21,6 @@ namespace CompanionAI_v3.Diagnostics
             DefaultValueHandling = DefaultValueHandling.Include
         };
 
-        /// <summary>
-        /// ★ v3.20.0: 매 턴 종료 시 호출 — current_combat.json을 최신 상태로 덮어씀
-        /// 전투 중 실시간 조회 가능. OnTurnEnd에서 호출.
-        /// </summary>
         public static void ExportLive(CombatReport report)
         {
             if (report == null || report.Turns.Count == 0) return;
@@ -60,16 +51,13 @@ namespace CompanionAI_v3.Diagnostics
 
                 string id = report.CombatId;
 
-                // 1. Full detail (전체 상세)
                 string fullJson = JsonConvert.SerializeObject(report, _settings);
                 File.WriteAllText(Path.Combine(dir, $"{id}_full.json"), fullJson);
 
-                // 2. Summary (요약, Claude Code가 먼저 읽는 파일)
                 var summary = BuildSummary(report);
                 string summaryJson = JsonConvert.SerializeObject(summary, _settings);
                 File.WriteAllText(Path.Combine(dir, $"{id}_summary.json"), summaryJson);
 
-                // 3. 오래된 리포트 정리
                 int keepCount = ModSettings.Instance?.MaxCombatReports ?? 10;
                 CleanOldReports(dir, keepCount);
 
@@ -84,7 +72,6 @@ namespace CompanionAI_v3.Diagnostics
 
         private static object BuildSummary(CombatReport report)
         {
-            // 턴 목록을 1줄 요약으로 압축
             var turnSummaries = report.Turns.Select(t =>
             {
                 // actions: "Buff → Self, HeavyStrike → Cultist(OK), HeavyStrike → Cultist(FAIL:...)"
@@ -110,7 +97,6 @@ namespace CompanionAI_v3.Diagnostics
                 };
             }).ToList();
 
-            // 통계
             int totalActions = report.Turns.Sum(t => t.Results?.Count ?? 0);
             int successActions = report.Turns.Sum(t => t.Results?.Count(r => r.Success) ?? 0);
             int turnsWithIssues = report.Turns.Count(t => t.Issues.Count > 0);
@@ -127,6 +113,7 @@ namespace CompanionAI_v3.Diagnostics
                 total_rounds = report.TotalRounds,
                 result = report.Result,
                 party = report.Party,
+                initial_enemies = report.InitialEnemies,
                 turns = turnSummaries,
                 flagged_issues = report.FlaggedIssues,
                 stats = new
@@ -143,12 +130,10 @@ namespace CompanionAI_v3.Diagnostics
         {
             try
             {
-                // summary와 full을 쌍으로 취급 — summary 기준으로 오래된 것 삭제
                 var summaries = Directory.GetFiles(dir, "*_summary.json")
-                    .OrderByDescending(f => f)  // 파일명이 날짜 기반이므로 내림차순 = 최신순
+                    .OrderByDescending(f => f)
                     .ToList();
 
-                // keepCount 초과분 삭제
                 foreach (var oldSummary in summaries.Skip(keepCount))
                 {
                     try
@@ -158,10 +143,10 @@ namespace CompanionAI_v3.Diagnostics
                         if (File.Exists(fullPath))
                             File.Delete(fullPath);
                     }
-                    catch { /* 개별 파일 삭제 실패 무시 */ }
+                    catch { }
                 }
             }
-            catch { /* 정리 실패 시 무시 */ }
+            catch { }
         }
     }
 }

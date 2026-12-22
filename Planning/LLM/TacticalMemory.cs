@@ -1,6 +1,4 @@
 // Planning/LLM/TacticalMemory.cs
-// ★ Cross-Combat Tactical Memory — 전투 간 전술 기억 시스템.
-// Bannerlord AI Influence의 100일 장기기억 캐싱에서 영감.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -12,9 +10,6 @@ using CompanionAI_v3.Logging;
 
 namespace CompanionAI_v3.Planning.LLM
 {
-    /// <summary>
-    /// 전투 결과 기록 엔트리. 적 구성 → 사용 가중치 → 결과.
-    /// </summary>
     public class TacticalMemoryEntry
     {
         [JsonProperty("hash")]
@@ -53,7 +48,6 @@ namespace CompanionAI_v3.Planning.LLM
         [JsonProperty("time")]
         public string Timestamp;
 
-        /// <summary>ScorerWeights에서 가중치 필드 설정</summary>
         public void SetFromWeights(ScorerWeights w)
         {
             if (w == null) return;
@@ -67,9 +61,7 @@ namespace CompanionAI_v3.Planning.LLM
     }
 
     /// <summary>
-    /// ★ Cross-Combat Tactical Memory.
-    /// 전투 종료 시 결과 기록, 전투 시작 시 유사 적 구성 회상.
-    /// 파일: [ModPath]/tactical_memory.json (최대 50건, FIFO).
+    /// Cross-Combat Tactical Memory.
     /// </summary>
     public static class TacticalMemory
     {
@@ -79,14 +71,11 @@ namespace CompanionAI_v3.Planning.LLM
         private static string _filePath;
         private static bool _initialized;
 
-        /// <summary>저장된 기억 수</summary>
         public static int EntryCount => _entries.Count;
 
         // ═══════════════════════════════════════════════════════════
-        // 초기화 / I/O
         // ═══════════════════════════════════════════════════════════
 
-        /// <summary>파일 경로 설정 + 디스크에서 로드</summary>
         public static void Initialize(string modPath)
         {
             if (_initialized) return;
@@ -114,7 +103,6 @@ namespace CompanionAI_v3.Planning.LLM
             }
         }
 
-        /// <summary>디스크에 저장</summary>
         private static void SaveToFile()
         {
             if (string.IsNullOrEmpty(_filePath)) return;
@@ -129,21 +117,14 @@ namespace CompanionAI_v3.Planning.LLM
             }
         }
 
-        /// <summary>전체 기억 초기화</summary>
         public static void Clear()
         {
             _entries.Clear();
         }
 
         // ═══════════════════════════════════════════════════════════
-        // 적 구성 해싱
         // ═══════════════════════════════════════════════════════════
 
-        /// <summary>
-        /// 적 이름별 수량 집계 (정렬됨). ComputeEnemyHash + BuildEnemyDescription 공용.
-        /// includeDead=true: 전투 종료 시 메모리 기록용 (사망한 적도 포함)
-        /// includeDead=false: 전투 중 회상/비교용 (살아있는 적만)
-        /// </summary>
         private static SortedDictionary<string, int> CountEnemies(List<BaseUnitEntity> enemies, bool includeDead = false)
         {
             var counts = new SortedDictionary<string, int>();
@@ -161,7 +142,6 @@ namespace CompanionAI_v3.Planning.LLM
             return counts;
         }
 
-        /// <summary>세션 간 결정론적 문자열 해시 (DJB2 변형)</summary>
         private static long StableStringHash(string s)
         {
             if (string.IsNullOrEmpty(s)) return 0;
@@ -171,10 +151,6 @@ namespace CompanionAI_v3.Planning.LLM
             return hash;
         }
 
-        /// <summary>
-        /// 적 이름+수량 기반 안정 해시. 정렬 후 해싱.
-        /// 예: {Cultist:2, Heavy:1, Psyker:1} → 고유 long
-        /// </summary>
         public static long ComputeEnemyHash(List<BaseUnitEntity> enemies, bool includeDead = false)
         {
             if (enemies == null || enemies.Count == 0) return 0;
@@ -189,7 +165,6 @@ namespace CompanionAI_v3.Planning.LLM
             return hash;
         }
 
-        /// <summary>적 구성 설명 문자열. 예: "2xCultist,1xPsyker,1xHeavy"</summary>
         public static string BuildEnemyDescription(List<BaseUnitEntity> enemies, bool includeDead = false)
         {
             if (enemies == null || enemies.Count == 0) return "none";
@@ -207,10 +182,8 @@ namespace CompanionAI_v3.Planning.LLM
         }
 
         // ═══════════════════════════════════════════════════════════
-        // 기록 (전투 종료 시)
         // ═══════════════════════════════════════════════════════════
 
-        /// <summary>전투 결과 기록</summary>
         public static void RecordCombatEnd(
             List<BaseUnitEntity> enemies,
             ScorerWeights dominantWeights,
@@ -233,7 +206,6 @@ namespace CompanionAI_v3.Planning.LLM
             };
             entry.SetFromWeights(dominantWeights);
 
-            // FIFO: 최대 50건 초과 시 오래된 것 제거
             while (_entries.Count >= MAX_ENTRIES)
                 _entries.RemoveAt(0);
 
@@ -246,23 +218,15 @@ namespace CompanionAI_v3.Planning.LLM
         }
 
         // ═══════════════════════════════════════════════════════════
-        // 회상 (전투 시작 시)
         // ═══════════════════════════════════════════════════════════
 
-        /// <summary>
-        /// 유사 적 구성에 대한 기억 회상.
-        /// 1순위: 정확 해시 매치.
-        /// 2순위: 동일 적 유형 부분 매치.
-        /// </summary>
         public static List<TacticalMemoryEntry> Recall(List<BaseUnitEntity> enemies, int maxResults = 2)
         {
             var results = new List<TacticalMemoryEntry>(maxResults);
             if (!_initialized || _entries.Count == 0 || enemies == null) return results;
 
-            // includeDead=true: 기록 시 사망 포함 해시와 매칭하기 위해
             long targetHash = ComputeEnemyHash(enemies, includeDead: true);
 
-            // 1. 정확 해시 매치 (최신 우선)
             for (int i = _entries.Count - 1; i >= 0 && results.Count < maxResults; i--)
             {
                 if (_entries[i].EnemyCompositionHash == targetHash)
@@ -271,7 +235,6 @@ namespace CompanionAI_v3.Planning.LLM
 
             if (results.Count >= maxResults) return results;
 
-            // 2. 부분 매치: 적 이름이 겹치는 기록
             string currentDesc = BuildEnemyDescription(enemies);
             var currentNames = new HashSet<string>();
             for (int i = 0; i < enemies.Count; i++)
@@ -282,9 +245,8 @@ namespace CompanionAI_v3.Planning.LLM
 
             for (int i = _entries.Count - 1; i >= 0 && results.Count < maxResults; i--)
             {
-                if (_entries[i].EnemyCompositionHash == targetHash) continue; // 이미 추가됨
+                if (_entries[i].EnemyCompositionHash == targetHash) continue;
 
-                // 설명에 현재 적 이름이 하나라도 포함되면 부분 매치
                 string desc = _entries[i].EnemyDescription;
                 foreach (var name in currentNames)
                 {
@@ -300,13 +262,8 @@ namespace CompanionAI_v3.Planning.LLM
         }
 
         // ═══════════════════════════════════════════════════════════
-        // 프롬프트 포맷팅
         // ═══════════════════════════════════════════════════════════
 
-        /// <summary>
-        /// 기억을 프롬프트 주입용 문자열로 변환.
-        /// 예: "PAST: vs 2xCultist,1xPsyker, focus_fire=2.0 effective (3 rounds, won 75%HP)"
-        /// </summary>
         public static string FormatForPrompt(List<TacticalMemoryEntry> memories)
         {
             if (memories == null || memories.Count == 0) return null;
@@ -317,7 +274,6 @@ namespace CompanionAI_v3.Planning.LLM
                 var m = memories[i];
                 sb.Append("PAST: vs ").Append(m.EnemyDescription);
 
-                // 가장 변경된 가중치만 표시
                 bool hasWeight = false;
                 if (m.FocusFire != 1f) { sb.Append(", focus=").Append(m.FocusFire.ToString("F1")); hasWeight = true; }
                 if (m.AoEWeight != 1f) { sb.Append(", aoe=").Append(m.AoEWeight.ToString("F1")); hasWeight = true; }

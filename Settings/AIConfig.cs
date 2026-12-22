@@ -6,12 +6,7 @@ using CompanionAI_v3.Logging;
 namespace CompanionAI_v3.Settings
 {
     /// <summary>
-    /// ★ v3.20.0: 사용자 노출 AOE 설정
-    /// - MaxPlayerAlliesHit : 아군 최대 피격 허용 수 (0=아군 피격 완전 차단)
-    /// - MinClusterSize     : AoE 클러스터 최소 적 수 (최소 2 — ClusterDetector 가 clamp)
-    /// - SelfAoeMinAdjacentEnemies : Self-AoE 최소 인접 적 수
     ///
-    /// 내부 AoE 가중치(EnemyHitScore, PenaltyMultiplier 등)는 SC.cs 참조
     /// </summary>
     [Serializable]
     public class AoEConfig
@@ -27,10 +22,7 @@ namespace CompanionAI_v3.Settings
     }
 
     /// <summary>
-    /// ★ v3.20.0: 사용자 노출 무기 로테이션 설정
-    /// - MaxSwitchesPerTurn : 턴당 최대 무기 전환 횟수
     ///
-    /// 내부 상수(MinEnemiesForAlternateAoE 등)는 SC.cs 참조
     /// </summary>
     [Serializable]
     public class WeaponRotationConfig
@@ -40,11 +32,7 @@ namespace CompanionAI_v3.Settings
     }
 
     /// <summary>
-    /// ★ v3.20.0: 사용자 영구 설정 (aiconfig.json)
     ///
-    /// 설계 원칙:
-    ///   - 여기 있는 값은 사용자가 의도적으로 바꾸는 것 → 업데이트 후에도 유지되어야 함
-    ///   - 개발자 튜닝 상수(스코어링 가중치, 임계값 등)는 SC.cs로 이동 → 항상 최신값 적용
     /// </summary>
     [Serializable]
     public class AIConfig
@@ -59,7 +47,6 @@ namespace CompanionAI_v3.Settings
 
         private static string _modPath;
 
-        // v3.117.60: Load 실패 시 Save 차단 — 빈 설정이 원본 덮어쓰는 것 방지.
         private static bool _loadFailed = false;
 
         public static AIConfig CreateDefault()
@@ -89,32 +76,28 @@ namespace CompanionAI_v3.Settings
                         Instance = config;
                         _loadFailed = false;
 
-                        // null 보호 (구버전 JSON 호환 또는 필드 누락 시)
                         if (Instance.AoE == null) Instance.AoE = new AoEConfig();
                         if (Instance.WeaponRotation == null) Instance.WeaponRotation = new WeaponRotationConfig();
 
                         Log.Persistence.Info($"[AIConfig] Loaded from {configPath}");
                         return;
                     }
-                    // v3.117.60: deserialize 결과 null → corruption 처리.
                     PersistenceUtils.BackupCorruptedFile(configPath, "[AIConfig]", "deserialize returned null");
                     _loadFailed = true;
-                    Log.Persistence.Warn("[AIConfig] aiconfig.json deserialize returned null → 빈 설정 사용, Save 차단됨.");
+                    Log.Persistence.Warn("[AIConfig] aiconfig.json deserialize returned null → using empty config, saving blocked.");
                     Instance = CreateDefault();
                     return;
                 }
             }
             catch (Exception ex)
             {
-                // v3.117.60: 손상 파일 백업 + Save 차단.
                 PersistenceUtils.BackupCorruptedFile(configPath, "[AIConfig]", ex.Message);
                 _loadFailed = true;
-                Log.Persistence.Error($"[AIConfig] Failed to load: {ex.Message}. Save 차단 활성화 — .corrupted-* 백업 확인 필요.");
+                Log.Persistence.Error($"[AIConfig] Failed to load: {ex.Message}. Saving blocked — check the .corrupted-* backup.");
                 Instance = CreateDefault();
                 return;
             }
 
-            // 파일 자체가 없는 경우만 default 생성 + Save (정상 첫 실행)
             Instance = CreateDefault();
             Save();
             Log.Persistence.Info("[AIConfig] Created default aiconfig.json");
@@ -130,11 +113,9 @@ namespace CompanionAI_v3.Settings
 
             string configPath = Path.Combine(_modPath, "aiconfig.json");
 
-            // 이번 세션 load 실패 또는 디스크 .corrupted-* marker 존재 시 Save 차단 — 빈/기본 설정이
-            // 사용자 원본을 덮어쓰는 것 방지. marker 는 mod 재로드에도 영속, 백업 삭제 시 즉시 해제.
             if (_loadFailed || PersistenceUtils.HasCorruptedBackup(configPath))
             {
-                Log.Persistence.Warn("[AIConfig] Save blocked — corruption 미해결. 복구 확인 후 aiconfig.json.corrupted-* 백업 삭제 시 저장 재개.");
+                Log.Persistence.Warn("[AIConfig] Save blocked — unresolved corruption. Saving resumes once the aiconfig.json.corrupted-* backup is deleted after recovery.");
                 return;
             }
 
@@ -142,14 +123,13 @@ namespace CompanionAI_v3.Settings
             {
                 if (Instance == null) Instance = CreateDefault();
 
-                // v3.117.60: read-only 사전 체크.
                 if (File.Exists(configPath))
                 {
                     var attrs = File.GetAttributes(configPath);
                     if ((attrs & FileAttributes.ReadOnly) != 0)
                     {
-                        Log.Persistence.Error($"[AIConfig] aiconfig.json 가 읽기 전용입니다. " +
-                            "OneDrive/안티바이러스/백업 도구 또는 수동 속성 변경 확인 필요. 설정 변경 사항이 저장되지 않습니다.");
+                        Log.Persistence.Error($"[AIConfig] aiconfig.json is read-only. " +
+                            "Check OneDrive, antivirus, backup tools or a manual attribute change. Setting changes will not be saved.");
                         return;
                     }
                 }
@@ -164,13 +144,11 @@ namespace CompanionAI_v3.Settings
             }
         }
 
-        /// <summary>AOE 설정 (null-safe)</summary>
         public static AoEConfig GetAoEConfig()
         {
             return Instance?.AoE ?? new AoEConfig();
         }
 
-        /// <summary>무기 로테이션 설정 (null-safe)</summary>
         public static WeaponRotationConfig GetWeaponRotationConfig()
         {
             return Instance?.WeaponRotation ?? new WeaponRotationConfig();

@@ -16,44 +16,30 @@ using CompanionAI_v3.Logging;
 
 namespace CompanionAI_v3.Planning.Plans
 {
-    /// <summary>
-    /// ★ v3.0.47: Support 전략
-    /// ★ v3.8.67: SequenceOptimizer 제거 → Phase 순서 + UtilityScorer 감점으로 대체
-    /// 힐 → 버프 → 디버프 → ClearMP 선제후퇴 → 안전 공격 → 후퇴
-    /// </summary>
     public class SupportPlan : BasePlan
     {
         protected override string RoleName => "Support";
 
         public override TurnPlan CreatePlan(Situation situation, TurnState turnState)
         {
-            // ★ v3.104.0: CreatePlan 진입 시 버프 중복 추적 초기화
             ResetPlannedBuffTracking();
 
             var actions = new List<PlannedAction>();
-            // ★ v3.0.68: 게임 AP 직접 사용
             float remainingAP = situation.CurrentAP;
-            // ★ v3.0.55: MP 추적 - AP처럼 계획 단계에서 MP도 추적
             float remainingMP = situation.CurrentMP;
 
-            // ★ v3.19.4: 통합 AP 예산 — CreateAPBudget 팩토리 + EffectiveReserved 자동 속성
             var budget = CreateAPBudget(situation, remainingAP);
             if (budget.PostMoveReserved > 0 || budget.TurnEndingReserved > 0)
             {
                 Log.Planning.Info($"[Support] {budget}");
             }
 
-            // ★ v3.22.0: 전략 평가/재사용 — BasePlan.EvaluateOrReuseStrategy()로 통합
             TurnStrategy strategy = EvaluateOrReuseStrategy(situation, turnState, ref budget, "Support", Settings.AIRole.Support);
 
-            // ★ v3.12.0: Phase 0~1.5 공통 처리 (Ultimate, AoE대피, 긴급힐, 재장전)
             var earlyReturn = ExecuteCommonEarlyPhases(actions, situation, ref remainingAP);
             if (earlyReturn != null) return earlyReturn;
 
-            // ★ v3.19.0: Phase 1.55 — 무기 전환 (현재 무기 무용/비효율 시)
-            if (situation.WeaponRotationAvailable
-                && (!situation.HasHittableEnemies || ShouldSwitchForEffectiveness(situation))
-                && ShouldSwitchFirst(situation))
+            if (WantsWeaponSwitchFirst(situation))
             {
                 var switchActions = PlanWeaponSetRotationAttack(situation, ref remainingAP);
                 if (switchActions.Count > 0)
@@ -64,32 +50,27 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.12.0: Phase 1.75 공통 Familiar 처리 (Support: GUID 추적 + 보호 능력 포함)
             HashSet<string> usedKeystoneAbilityGuids;
             bool usedWarpRelay = ExecuteFamiliarSupportPhase(
                 actions, situation, turnState, ref remainingAP,
                 supportMode: true, out usedKeystoneAbilityGuids);
 
-            // ★ v3.8.67: ClearMP 선제 후퇴는 Phase 5.8에서 처리
-            // 일반 후퇴는 Phase 8.5에서 처리
 
-            // ★ v3.40.0: Phase 1.8 — Cautious/Confident Approach 스탠스 선택 (Support = 방어 우선)
             var approachStance = PlanApproachStance(situation, preferOffensive: false);
             if (approachStance != null) actions.Add(approachStance);
 
-            // Phase 2: 아군 힐 (사용자 설정 + Confidence 보정)
-            // ★ v3.2.15: TeamBlackboard 기반 힐 대상 선택 (팀 전체 최적화)
-            // ★ v3.11.2: Curve 기반 연속 보정 (기존 3단계 계단식 -20/0/+20 대체)
-            // defenseNeed: 0.3(압도) ~ 1.5(절망), 1.0 기준 → 0 수정 없음
-            // ★ v3.9.46: HealAtHPPercent 사용자 설정 연동 (UI 슬라이더 20-80%)
+            // Phase 1.9: abilities with drawbacks, each weighed by its own rule
+            actions.AddRange(Planners.DrawbackAbilityPlanner.Plan(situation, ref remainingAP));
+
+            // Heroic Act (party Momentum 175+): the game unlocks it rarely, so take it when it is there.
+            var heroicAction = PlanHeroicAct(situation, ref remainingAP);
+            if (heroicAction != null) actions.Add(heroicAction);
+
             float defenseNeed = GetConfidenceDefenseNeed();  // 0.3 ~ 1.5
-            int userHealSetting = situation.CharacterSettings?.HealAtHPPercent ?? 50;
-            // 사용자 설정값 기반 + Curve 연속 보정 (~-21 ~ +15)
+            int userHealSetting = Math.Max(situation.CharacterSettings?.HealAtHPPercent ?? 50, (int)SC.SupportMinHealAtHPPercent);
             float confidenceModifier = (defenseNeed - 1.0f) * 30f;
             float healThreshold = Math.Max(20f, Math.Min(80f, userHealSetting + confidenceModifier));
 
-            // ★ v3.7.12: Vitality Signal (Servo-Skull AoE 힐) - 개별 힐보다 우선
-            // 여러 아군이 부상 시 효율적
             if (situation.FamiliarType == PetType.ServoskullSwarm)
             {
                 var vitalitySignal = PlanFamiliarVitalitySignal(situation, ref remainingAP);
@@ -103,34 +84,29 @@ namespace CompanionAI_v3.Planning.Plans
             var woundedAlly = TeamBlackboard.Instance.GetMostWoundedAlly();
             if (woundedAlly == null || CombatCache.GetHPPercent(woundedAlly) >= 80f)
             {
-                woundedAlly = FindWoundedAlly(situation, healThreshold);  // Confidence 기반 임계값
+                woundedAlly = FindWoundedAlly(situation, healThreshold);
             }
             if (woundedAlly != null)
             {
-                // ★ v3.42.0: HealPlanner 위임 (예약 시스템 통일)
                 var allyHealAction = HealPlanner.PlanAllyHeal(situation, woundedAlly, ref remainingAP, RoleName);
                 if (allyHealAction != null)
                 {
                     actions.Add(allyHealAction);
                 }
-                // ★ v3.9.46: 힐 실패 시 이동 후 힐 시도 (메디킷 Touch 사거리 대응)
-                // ★ v3.42.0: HealPlanner.PlanMoveToHeal 위임
                 else if (remainingMP > 0)
                 {
                     var moveHealActions = HealPlanner.PlanMoveToHeal(situation, woundedAlly, ref remainingAP, remainingMP, RoleName);
                     if (moveHealActions != null)
                     {
                         actions.AddRange(moveHealActions);
-                        remainingMP = 0;  // 이동 소모 반영 (보수적)
+                        remainingMP = 0;
                     }
                 }
             }
 
-            // ★ v3.1.17: Phase 2.5 - AOE 힐 (부상 아군 2명 이상)
-            // ★ v3.18.6: Allies 사용 — AoE는 범위 내 모든 유닛에 영향, 사역마 포함 카운트
             var woundedAlliesForAoe = situation.Allies
                 .Where(a => a != null && a.IsConscious)
-                .Where(a => CombatCache.GetHPPercent(a) < healThreshold)  // ★ v3.22.2: 하드코딩 70f → healThreshold (사용자 설정+Confidence 연동)
+                .Where(a => CombatCache.GetHPPercent(a) < healThreshold)
                 .ToList();
 
             if (woundedAlliesForAoe.Count >= 2)
@@ -142,46 +118,47 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // Phase 3: 선제적 자기 버프
+            // Phase 2.9: Navigator opening (Point of Curiosity → Lidless Stare) before buffs spend its AP.
+            // A step-in move waits until the buffs below are planned: they are cast from here, where allies
+            // are still in range, with the Stare's AP held back; the replan after the move casts the Stare.
+            List<PlannedAction> navigatorStepIn = null;
+            float navigatorReserveAP = 0f;
+            if (!CollectionHelper.Any(actions, a => a.Type == ActionType.Move))
+            {
+                var opening = Characters.CharacterLayer.PlanOpening(situation, turnState, ref remainingAP, out float stepInReserve);
+                if (opening != null && stepInReserve > 0f)
+                {
+                    navigatorStepIn = opening;
+                    navigatorReserveAP = stepInReserve;
+                    remainingAP -= navigatorReserveAP;
+                }
+                else if (opening != null)
+                {
+                    actions.AddRange(opening);
+                    return CreatePlanWithSnapshot(actions, TurnPriority.DirectAttack, "Support Navigator opening", situation);
+                }
+            }
+
+            // Buffs, markers and stratagems may only spend what an attack leaves over (the step-in holds its own AP)
+            float attackReserve = navigatorStepIn == null
+                ? HideAttackAP(situation, ref remainingAP, budget.PostMoveReserved) : 0f;
+
             if (!situation.HasBuffedThisTurn && !situation.HasPerformedFirstAction)
             {
-                var selfBuffAction = PlanBuffWithReservation(situation, ref remainingAP, budget.EffectiveReserved);
+                var selfBuffAction = PlanBuffWithReservation(situation, ref remainingAP,
+                    attackReserve > 0f ? budget.EffectiveReserved - budget.PostMoveReserved : budget.EffectiveReserved);
                 if (selfBuffAction != null)
                 {
                     actions.Add(selfBuffAction);
                 }
             }
 
-            // Phase 4: 아군 버프 (Tank > DPS > 기타 우선순위)
-            // ★ v3.7.07: 실제 사용된 키스톤 버프만 스킵 (실패한 건 아군에게 시전)
-            // ★ v3.8.51: (버프,타겟) 쌍 추적으로 같은 버프를 여러 아군에게 사용 가능
-            // ★ v3.8.16: 턴 부여 능력 중복 방지 (같은 대상에게 쳐부숴라 여러 번 계획 방지)
-            var keystoneOnlyGuids = new HashSet<string>(usedKeystoneAbilityGuids);  // ★ v3.8.51: 키스톤 GUID만
-            var plannedTurnGrantTargets = new HashSet<string>();  // ★ v3.8.16: 턴 부여 대상 추적
-            var plannedBuffTargetPairs = new HashSet<string>();   // ★ v3.8.51: (buffGuid:targetId) 쌍
-            var plannedAbilityUseCounts = new Dictionary<string, int>();  // ★ v3.14.2: 능력별 계획 횟수 (과다 계획 방지)
-            while (remainingAP >= 1f)
-            {
-                var allyBuffAction = PlanAllyBuff(situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
-                if (allyBuffAction == null) break;
+            var keystoneOnlyGuids = new HashSet<string>(usedKeystoneAbilityGuids);
+            var plannedTurnGrantTargets = new HashSet<string>();
+            var plannedBuffTargetPairs = new HashSet<string>();
+            var plannedAbilityUseCounts = new Dictionary<string, int>();
+            PlanAllyBuffs(actions, situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
 
-                // ★ v3.8.51: (버프, 타겟) 쌍 추적
-                string buffGuid = allyBuffAction.Ability?.Blueprint?.AssetGuid?.ToString();
-                var buffTarget = allyBuffAction.Target?.Entity as BaseUnitEntity;
-                string targetId = buffTarget?.UniqueId ?? buffTarget?.CharacterName ?? "unknown";
-                if (!string.IsNullOrEmpty(buffGuid))
-                {
-                    plannedBuffTargetPairs.Add($"{buffGuid}:{targetId}");
-                    // ★ v3.14.2: 능력별 계획 횟수 증가
-                    plannedAbilityUseCounts.TryGetValue(buffGuid, out int count);
-                    plannedAbilityUseCounts[buffGuid] = count + 1;
-                }
-
-                actions.Add(allyBuffAction);
-            }
-
-            // ★ v3.6.2: Phase 4.3 - AOE 버프 (아군 2명 이상 근처, 6타일 ≈ 8m)
-            // ★ v3.18.6: Allies 사용 — AoE 트리거 카운트에 사역마 포함 (범위 효과 수혜 가능)
             int nearbyAllies = situation.Allies.Count(a =>
                 a != null && a.IsConscious &&
                 CombatCache.GetDistanceInTiles(situation.Unit, a) <= 6f);
@@ -195,7 +172,6 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.14.0: Phase 4.5 — 공통 위치 버프
             var usedPositionalBuffs = new HashSet<string>();
             ExecutePositionalBuffPhase(actions, situation, ref remainingAP, usedPositionalBuffs);
 
@@ -206,8 +182,6 @@ namespace CompanionAI_v3.Planning.Plans
                 actions.Add(stratagemAction);
             }
 
-            // Phase 4.7: 마킹
-            // ★ v3.9.50: NearestEnemy → BestTarget (실제 공격 대상과 일치)
             if (situation.AvailableMarkers.Count > 0 && situation.BestTarget != null)
             {
                 var markerAction = PlanMarker(situation, situation.BestTarget, ref remainingAP);
@@ -217,13 +191,17 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.36.0: Phase 4.75 — 나머지 0 AP 공격 버프 전부 사용
             PlanFreeAttackBuffs(actions, situation);
 
-            // Phase 5: 적 디버프
-            // ★ v3.40.8: 면역 적에게 디버프 낭비 방지
+            if (navigatorStepIn != null)
+            {
+                remainingAP += navigatorReserveAP;
+                actions.AddRange(navigatorStepIn);
+                return CreatePlanWithSnapshot(actions, TurnPriority.DirectAttack, "Support: buffs, then step in for Lidless Stare", situation);
+            }
+
             if (situation.NearestEnemy != null
-                && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
             {
                 var debuffAction = PlanDebuff(situation, situation.NearestEnemy, ref remainingAP);
                 if (debuffAction != null)
@@ -232,15 +210,12 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.5.37: Phase 5.5 - AOE 공격 기회 (모든 AoE 타입)
-            // ★ v3.8.96: AvailableAoEAttacks 캐시 사용 + Unit-targeted AoE 추가
+            remainingAP += attackReserve;
+
             bool didPlanAttack = false;
-            // ★ v3.8.44: 공격 실패 이유 추적 (이동 Phase에 전달)
             var attackContext = new AttackPhaseContext();
-            // ★ v3.9.28: 이동이 이미 계획됨 → AttackPlanner에 pending move 알림
             if (CollectionHelper.Any(actions, a => a.Type == ActionType.Move))
                 attackContext.HasPendingMove = true;
-            // Phase 5.5 AoE 능력을 Phase 6 제외 목록에 등록하기 위해 AoE phase 앞에서 선언
             var plannedTargetIds = new HashSet<string>();
             var plannedAbilityGuids = new HashSet<string>();
             if (situation.HasLivingEnemies && situation.HasAoEAttacks)
@@ -249,7 +224,6 @@ namespace CompanionAI_v3.Planning.Plans
                 int minEnemies = ClusterDetector.MIN_CLUSTER_SIZE;
                 bool hasAoEOpportunity = false;
 
-                // ★ v3.19.0: 전략이 AoE를 추천하면 클러스터 검증 스킵
                 if (strategy?.ShouldPrioritizeAoE == true)
                 {
                     hasAoEOpportunity = true;
@@ -257,7 +231,6 @@ namespace CompanionAI_v3.Planning.Plans
                 }
                 else if (useAoEOptimization)
                 {
-                    // ★ v3.8.96: 캐시된 AvailableAoEAttacks 사용 (인라인 LINQ 제거)
                     foreach (var aoEAbility in situation.AvailableAoEAttacks)
                     {
                         float aoERadius = CombatAPI.GetAoERadius(aoEAbility);
@@ -273,7 +246,6 @@ namespace CompanionAI_v3.Planning.Plans
                 }
                 else
                 {
-                    // ★ v3.6.2: 레거시 경로도 타일 단위로 통일 (6타일 ≈ 8m)
                     int nearbyEnemies = situation.Enemies.Count(e =>
                         e != null && e.IsConscious &&
                         CombatCache.GetDistanceInTiles(situation.Unit, e) <= 6f);
@@ -282,7 +254,6 @@ namespace CompanionAI_v3.Planning.Plans
 
                 if (hasAoEOpportunity)
                 {
-                    // Point-target AoE 시도
                     var aoE = PlanAoEAttack(situation, ref remainingAP);
                     if (aoE != null)
                     {
@@ -292,7 +263,6 @@ namespace CompanionAI_v3.Planning.Plans
                         Log.Planning.Info($"[Support] Phase 5.5: Point-target AOE planned");
                     }
 
-                    // ★ v3.8.96: Unit-targeted AoE 시도 (Burst, Scatter, 기타 모든 유닛 타겟 AoE)
                     if (!didPlanAttack)
                     {
                         var unitAoE = PlanUnitTargetedAoE(situation, ref remainingAP);
@@ -307,7 +277,6 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.9.08: Phase 5.5.5: AoE 재배치 (Phase 5.5/5.5b 실패 시)
             if (!didPlanAttack && remainingAP >= 1f && remainingMP > 0 && situation.HasAoEAttacks
                 && !actions.Any(a => a.Type == ActionType.Move))
             {
@@ -328,18 +297,14 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.8.67: Phase 5.8 - ClearMP 능력 사용 전 선제적 후퇴
-            // ClearMP 능력 사용 후 MP=0이 되면 Phase 8.5 후퇴도 불가능하므로
-            // 공격 전에 안전 위치로 이동해야 함 (BasePlan.PlanPreemptiveRetreatForClearMPAbility 활성화)
             if (!actions.Any(a => a.Type == ActionType.Move))
             {
-                var clearMPRetreat = PlanPreemptiveRetreatForClearMPAbility(situation, ref remainingMP);
+                var clearMPRetreat = PlanPreemptiveRetreatForClearMPAbility(situation, remainingAP, ref remainingMP);
                 if (clearMPRetreat != null)
                 {
                     actions.Add(clearMPRetreat);
                     Log.Planning.Info($"[Support] Phase 5.8: Preemptive retreat before ClearMP ability");
 
-                    // ★ v3.8.76: 후퇴 후 HittableEnemies 재계산 (Phase 6 공격 전)
                     var retreatDest = clearMPRetreat.MoveDestination ?? clearMPRetreat.Target?.Point;
                     if (retreatDest.HasValue)
                     {
@@ -349,16 +314,12 @@ namespace CompanionAI_v3.Planning.Plans
             }
 
             // ══════════════════════════════════════════════════════════════
-            // Phase 5.9: 전략 옵션 평가 (공격 전 이동 필요 여부 결정)
-            // ★ v3.8.76: TacticalOptionEvaluator - Phase 5.8 ClearMP 후퇴와 협력
-            // Phase 5.8이 이미 이동했으면 MoveToAttack은 자동 스킵됨
             // ══════════════════════════════════════════════════════════════
-            // ★ v3.8.76: Phase 5.8에서 이미 이동했으면 전략 평가 자체를 스킵
-            // ApplyTacticalStrategy 내부에서 RecalculateHittable이 실행되므로,
-            // 이동을 추가하지 않을 건데 RecalculateHittable만 실행되면 HittableEnemies가 잘못됨
             bool alreadyMoved = actions.Any(a => a.Type == ActionType.Move);
             TacticalEvaluation tacticalEval = null;
-            if (!alreadyMoved)
+            // Nothing to move for when no attack is affordable, or after a move that already brought a target in reach
+            if (!alreadyMoved && TacticalOptionEvaluator.CanAffordAttack(situation, remainingAP)
+                && !(situation.HasMovedThisTurn && situation.HasHittableEnemies))
             {
                 tacticalEval = EvaluateTacticalOptions(situation);
                 if (tacticalEval != null && tacticalEval.WasEvaluated)
@@ -370,18 +331,18 @@ namespace CompanionAI_v3.Planning.Plans
 
                     if (tacticalMoveAction != null)
                     {
+                        // Attacks here are checked from the current tile, so plan them after the move,
+                        // before fallback buffs can spend their AP
+                        tacticalMoveAction.ReplanAfter = true;
                         actions.Add(tacticalMoveAction);
                         Log.Planning.Info($"[Support] Phase 5.9: Tactical pre-attack move");
+                        return CreatePlanWithSnapshot(actions, TurnPriority.MoveAndAttack, "Support: move, then attack", situation);
                     }
                 }
             }
 
-            // ★ v3.8.67: Phase 6 - 원거리 공격 계획
-            // 기존 SequenceOptimizer 제거 → PlanSafeRangedAttack 직접 사용
-            // ClearMP 안전/후퇴 판단은 UtilityScorer + Phase 5.8이 담당
             int attacksPlanned = 0;
 
-            // ★ v3.19.2: APBudget.CanAfford()로 강제 — TurnEnding + Strategy 예약을 중앙 검증
             while (budget.CanAfford(0, remainingAP) && situation.HasHittableEnemies && attacksPlanned < MAX_ATTACKS_PER_PLAN)
             {
                 var attackAction = PlanSafeRangedAttackFallback(situation, ref remainingAP, ref remainingMP,
@@ -392,13 +353,11 @@ namespace CompanionAI_v3.Planning.Plans
                 didPlanAttack = true;
                 attacksPlanned++;
 
-                // ★ v3.40.2: Push recovery — 밀어내기 공격 후 갭클로저 삽입
                 var pushRecovery = TryPlanPushRecoveryGapCloser(situation, attackAction, ref remainingAP, ref remainingMP, budget);
                 if (pushRecovery != null)
                     actions.Add(pushRecovery);
 
                 var targetEntity = attackAction.Target?.Entity as BaseUnitEntity;
-                // ★ v3.6.22: Hittable 적이 2명 이상일 때만 타겟 제외
                 if (targetEntity != null)
                 {
                     if (situation.HittableEnemies.Count > 1)
@@ -411,7 +370,6 @@ namespace CompanionAI_v3.Planning.Plans
                     }
                 }
 
-                // ★ v3.8.30: 적이 1명일 때는 능력도 제외하지 않음 (동일 능력으로 재공격 허용)
                 if (attackAction.Ability != null && situation.HittableEnemies.Count > 1)
                 {
                     var guid = attackAction.Ability.Blueprint?.AssetGuid?.ToString();
@@ -420,9 +378,7 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.19.2: TurnEnding AP 복원 불필요 — budget.CanAfford()가 예약을 내부 처리
 
-            // ★ v3.8.44: 공격 실패 시 context 수집 (이동 Phase에서 활용)
             if (!didPlanAttack)
             {
                 var probeTarget = situation.BestTarget ?? situation.HittableEnemies?.FirstOrDefault();
@@ -433,22 +389,18 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.8.72: Hittable mismatch 사후 보정
             HandleHittableMismatch(situation, didPlanAttack, attackContext);
 
-            // ★ v3.36.0: Phase 6.5 — 0 AP 공격 소진
             PlanZeroAPAttacks(actions, situation, plannedAbilityGuids);
 
             // Phase 7: PostFirstAction
-            // ★ v3.5.80: didPlanAttack 전달
             if (situation.HasPerformedFirstAction || didPlanAttack)
             {
-                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack);
+                var postAction = PlanPostAction(situation, ref remainingAP, didPlanAttack, actions);
                 if (postAction != null)
                 {
                     actions.Add(postAction);
 
-                    // ★ v3.0.98: MP 회복 능력 예측 (Blueprint에서 직접 읽어옴)
                     float expectedMP = AbilityDatabase.GetExpectedMPRecovery(postAction.Ability);
                     if (expectedMP > 0)
                     {
@@ -458,12 +410,9 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.0.96: Phase 7.5: 공격 불가 시 남은 버프 사용
-            // ★ v3.14.0: Phase 7.5 — 공통 Fallback Buffs (Support: 자기 방어 우선, 아군 시도 안 함)
             ExecuteFallbackBuffsPhase(actions, situation, ref remainingAP, didPlanAttack, tacticalEval,
                 tryAllyBuffFirst: false, includeFallbackDebuff: false);
 
-            // ★ v3.42.0: Phase 7.6 — 추가 아군 치유 기회 (Phase 2에서 치유하지 못한 대상)
             var oppHealActions = PlanOpportunisticAllyHeal(situation, ref remainingAP, remainingMP);
             if (oppHealActions != null)
             {
@@ -472,35 +421,25 @@ namespace CompanionAI_v3.Planning.Plans
                 Log.Planning.Info($"[Support] Phase 7.6: Opportunistic ally heal (2nd chance)");
             }
 
-            // ★ v3.5.35: Phase 8 (TurnEnding) → 맨 마지막으로 이동
-            // TurnEnding 능력은 턴을 종료시키므로 다른 모든 행동 후에 계획해야 함
 
-            // Phase 8.5: 행동 완료 후 안전 이동
-            // ★ v3.2.25: 전선 기반 안전 거리 - 전선 앞에 있으면 후퇴 필요
             bool alreadyHasMoveAction = actions.Any(a => a.Type == ActionType.Move);
 
-            // ★ v3.0.55: remainingMP 체크 - 계획된 능력들의 MP 코스트 반영
-            // 화염 수류탄 등 ClearMPAfterUse 능력은 이미 remainingMP=0으로 설정됨
             if (remainingMP <= 0)
             {
                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[Support] Skip safe retreat - no remaining MP after planned abilities");
             }
 
-            // ★ v3.111.13: ExtraTurn 가드 MovementPlanner.PlanPostActionSafeRetreat로 push-down됨.
             if (!alreadyHasMoveAction && remainingMP > 0 && situation.CanMove && situation.PrefersRanged)
             {
                 bool needsRetreat = false;
                 string retreatReason = "";
 
-                // 기존: 적이 가까우면 후퇴
                 if (situation.NearestEnemy != null && situation.NearestEnemyDistanceTiles < situation.MinSafeDistance * 1.2f)
                 {
                     needsRetreat = true;
                     retreatReason = $"enemy too close ({situation.NearestEnemyDistanceTiles:F1}t)";
                 }
 
-                // ★ v3.2.25: 전선 앞(0m 이상)에 있으면 후퇴 필요
-                // ★ v3.110.18: Frontline 제거 — 아군 평균보다 전진한 상태면 후퇴
                 if (situation.AvgAllyDistanceToNearestEnemy > 0f)
                 {
                     float forwardOffset = situation.GetForwardOffsetFromAllies(situation.Unit.Position);
@@ -523,7 +462,6 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.34.0: Phase 8.8 — 이동 전 MP 버프 (적이 사거리 밖이고 MP 부족 시)
             if (!didPlanAttack && situation.NeedsReposition && situation.MPBuffAbility != null)
             {
                 var mpBuff = PlanMPBuffBeforeMove(situation, ref remainingAP, ref remainingMP);
@@ -531,35 +469,19 @@ namespace CompanionAI_v3.Planning.Plans
                     actions.Add(mpBuff);
             }
 
-            // ★ Phase 9: 이동 또는 GapCloser (공격 불가 시)
-            // ★ v3.0.48: Support도 GapCloser 지원
-            // ★ v3.0.55: remainingMP 체크 - 계획된 능력들의 MP 코스트 반영
-            // ★ v3.0.90: 공격 계획 실패 시에도 이동 허용
-            // ★ v3.0.99: MP 회복 예측 후 이동 가능
-            // ★ v3.1.01: predictedMP를 MovementAPI에 전달하여 reachable tiles 계산에 사용
-            // ★ v3.5.36: GapCloser도 이동으로 취급 (중복 계획 방지)
-            // ★ v3.7.06: 사역마 Master는 아군 방향으로 이동 (버프 시전을 위해)
             bool hasMoveInPlan = actions.Any(a => a.Type == ActionType.Move ||
                 (a.Type == ActionType.Attack && a.Ability != null && AbilityDatabase.IsGapCloser(a.Ability)));
-            // 원거리 + (보유 공격 0 OR 타격 가능 적 0) → 적 접근 무의미 → 안전 재배치(Phase 8.7) 경로.
-            // Support 는 공격보다 안전·지원 우선이므로, 공격을 *보유*해도 못 *치는* 상태(예: AoE 가 항상
-            // 아군 차단)면 노출된 채 머물지 말고 사거리 내 가장 안전한 위치로 이동해야 한다.
-            // (DPS/원거리 교전 유닛은 사거리 진입 접근이 정당하므로 이 완화를 적용하지 않음 — SupportPlan 한정.)
             bool noAttackNoApproach = situation.PrefersRanged &&
                 (situation.AvailableAttacks.Count == 0 || !situation.HasHittableEnemies);
-            // NeedsReposition도 noAttackNoApproach 적용
             bool needsMovement = (situation.NeedsReposition || (!didPlanAttack && situation.HasLivingEnemies)) && !noAttackNoApproach;
             bool canMove = situation.CanMove || remainingMP > 0;
-            // ★ v3.9.22: GapCloser(돌격 등)는 AP 기반 — MP 없어도 사용 가능
             bool hasGapClosers = !situation.PrefersRanged &&
                 situation.AvailableAttacks.Any(a => AbilityDatabase.IsGapCloser(a));
 
-            // ★ v3.7.06: 사역마 Master가 사역마/아군과 너무 멀면 접근
             bool needsMoveToAlly = false;
             if (!hasMoveInPlan && canMove && remainingMP > 0 && situation.HasFamiliar &&
                 (situation.FamiliarType == PetType.ServoskullSwarm || situation.FamiliarType == PetType.Raven))
             {
-                // 사역마와의 거리 체크 (15m 이상이면 버프 시전 불가)
                 float distToFamiliar = UnityEngine.Vector3.Distance(
                     situation.Unit.Position, situation.FamiliarPosition);
                 if (distToFamiliar > 15f)
@@ -569,10 +491,8 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.111.13: ExtraTurn 가드 SupportPlan.PlanMoveTowardAllies로 push-down됨.
             if (needsMoveToAlly && remainingMP > 0)
             {
-                // 아군 밀집 지역 방향으로 이동
                 var moveToAlly = PlanMoveTowardAllies(situation, remainingMP);
                 if (moveToAlly != null)
                 {
@@ -581,32 +501,22 @@ namespace CompanionAI_v3.Planning.Plans
                     Log.Planning.Info($"[Support] Phase 9: Moving toward allies for buff range");
                 }
             }
-            // ★ v3.9.22: GapCloser는 MP 없이도 진입 허용 (AP 기반 이동)
-            // ★ v3.111.13: ExtraTurn 가드 유지 — PlanMoveOrGapCloser는 push-down 대상 아님
-            //   (5개 호출부 중 일부는 일반 턴 approach에 필수이므로 blanket gate 금지).
             else if (!situation.IsExtraTurn && !hasMoveInPlan && needsMovement && ((canMove && remainingMP > 0) || hasGapClosers))
             {
                 Log.Planning.Info($"[Support] Phase 9: Trying move (attack planned={didPlanAttack}, predictedMP={remainingMP:F1})");
-                // ★ v3.0.90: 공격 실패 시 forceMove=true로 이동 강제
-                // ★ v3.8.44: HasHittableEnemies → attackContext.ShouldForceMove (실패 이유 기반)
                 bool forceMove = !didPlanAttack && attackContext.ShouldForceMove;
                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[Support] Phase 9: {attackContext}, forceMove={forceMove}");
-                // ★ v3.1.00: MP 회복 예측 후 situation.CanMove=False여도 이동 가능
                 bool bypassCanMoveCheck = !situation.CanMove && remainingMP > 0;
-                // ★ v3.1.01: remainingMP를 MovementAPI에 전달
-                // ★ v3.8.44: attackContext 전달 - 능력 사거리 기반 이동 위치 계산
                 var moveOrGapCloser = PlanMoveOrGapCloser(situation, ref remainingAP, forceMove, bypassCanMoveCheck, remainingMP, attackContext);
                 if (moveOrGapCloser != null)
                 {
                     actions.Add(moveOrGapCloser);
                     hasMoveInPlan = true;
 
-                    // ★ v3.1.24: 이동 목적지 추출하여 Post-move 공격에 전달
-                    // ★ v3.40.8: 면역 적에게 PostMoveAttack 방지
                     if (budget.PostMoveReserved > 0 && situation.NearestEnemy != null
-                        && !CombatAPI.IsTargetImmuneToDamage(situation.NearestEnemy, situation.Unit))
+                        && !CombatAPI.IsTargetOffLimits(situation.NearestEnemy, situation.Unit))
                     {
-                        UnityEngine.Vector3? moveDestination = moveOrGapCloser.Target?.Point;
+                        UnityEngine.Vector3? moveDestination = moveOrGapCloser.MoveDestination ?? moveOrGapCloser.Target?.Point;
                         var postMoveAttack = PlanPostMoveAttack(situation, situation.NearestEnemy, ref remainingAP, moveDestination);
                         if (postMoveAttack != null)
                         {
@@ -617,8 +527,6 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.8.74: Phase 8.7 - Tactical Reposition (공격 쿨다운 시 다음 턴 최적 위치)
-            // ★ v3.111.13: ExtraTurn 가드 MovementPlanner.PlanTacticalReposition로 push-down됨.
             if (!hasMoveInPlan && noAttackNoApproach && remainingMP > 0 && situation.HasLivingEnemies)
             {
                 var tacticalRepos = PlanTacticalReposition(situation, remainingMP);
@@ -637,9 +545,13 @@ namespace CompanionAI_v3.Planning.Plans
                 actions.AddRange(postAttackActions);
             }
 
-            // ★ v3.1.24: Phase 10 - 최종 AP 활용 (모든 시도 실패 후)
-            // ★ v3.9.06: actions.Count > 0 제한 제거 - DPSPlan v3.8.84와 통일
-            // 디버프/마커는 다른 행동 없이도 팀에 기여
+            // No attack came of the AP held back for one: give it to the party after all
+            if (attackReserve > 0f && !didPlanAttack && remainingAP >= 1f
+                && !CollectionHelper.Any(actions, a => a.Type == ActionType.Move))
+            {
+                PlanAllyBuffs(actions, situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
+            }
+
             if (remainingAP >= 1f)
             {
                 var finalAction = PlanFinalAPUtilization(situation, ref remainingAP);
@@ -650,12 +562,10 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.8.68: Post-plan 공격 검증 + 복구 (TurnEnding 전에 실행)
             int removedAttacks = ValidateAndRemoveUnreachableAttacks(actions, situation, ref didPlanAttack, ref remainingAP);
 
             if (removedAttacks > 0 && !didPlanAttack)
             {
-                // 모든 공격이 제거됨 → 복구 이동 시도
                 bool hasRecoveryMove = actions.Any(a => a.Type == ActionType.Move);
                 if (!hasRecoveryMove && situation.HasLivingEnemies && remainingMP > 0)
                 {
@@ -671,15 +581,12 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // ★ v3.5.35: Phase 11 - 턴 종료 스킬 (항상 마지막!)
-            // TurnEnding 능력은 턴을 즉시 종료하므로 반드시 마지막에 배치
-            var turnEndAction = PlanTurnEndingAbility(situation, ref remainingAP);
+            var turnEndAction = PlanTurnEndingAbility(situation, ref remainingAP, actions);
             if (turnEndAction != null)
             {
                 actions.Add(turnEndAction);
             }
 
-            // 턴 종료
             if (actions.Count == 0)
             {
                 actions.Add(PlannedAction.EndTurn("Support maintaining position"));
@@ -688,7 +595,6 @@ namespace CompanionAI_v3.Planning.Plans
             var priority = DeterminePriority(actions, situation);
             var reasoning = $"Support: {DetermineReasoning(actions, situation)}";
 
-            // ★ v3.0.55: MP 추적 로깅
             if (Main.IsDebugEnabled) Log.Planning.Debug($"[Support] Plan complete: AP={remainingAP:F1}, MP={remainingMP:F1} (started with {situation.CurrentMP:F1})");
 
             return CreatePlanWithSnapshot(actions, priority, reasoning, situation);
@@ -696,22 +602,37 @@ namespace CompanionAI_v3.Planning.Plans
 
         #region Support-Specific Methods
 
-        // ★ v3.42.0: PlanAllyHeal, PlanMoveToHeal → HealPlanner로 이동 (전 역할 공용화)
-        // SupportPlan에서 HealPlanner.PlanAllyHeal(), HealPlanner.PlanMoveToHeal() 직접 호출
+        /// <summary>Ally buffs until the AP or the useful (buff, target) pairs run out.</summary>
+        private void PlanAllyBuffs(List<PlannedAction> actions, Situation situation, ref float remainingAP,
+            HashSet<string> keystoneOnlyGuids, HashSet<string> plannedTurnGrantTargets,
+            HashSet<string> plannedBuffTargetPairs, Dictionary<string, int> plannedAbilityUseCounts)
+        {
+            while (remainingAP >= 1f)
+            {
+                var allyBuffAction = PlanAllyBuff(situation, ref remainingAP, keystoneOnlyGuids, plannedTurnGrantTargets, plannedBuffTargetPairs, plannedAbilityUseCounts);
+                if (allyBuffAction == null) break;
 
-        // ★ v3.7.93: PlanAllyBuff 메서드는 BasePlan으로 이동
-        // SupportPlan에서 BasePlan.PlanAllyBuff(situation, ref remainingAP, usedKeystoneGuids) 호출
+                string buffGuid = allyBuffAction.Ability?.Blueprint?.AssetGuid?.ToString();
+                var buffTarget = allyBuffAction.Target?.Entity as BaseUnitEntity;
+                string targetId = buffTarget?.UniqueId ?? buffTarget?.CharacterName ?? "unknown";
+                if (!string.IsNullOrEmpty(buffGuid))
+                {
+                    plannedBuffTargetPairs.Add($"{buffGuid}:{targetId}");
+                    plannedAbilityUseCounts.TryGetValue(buffGuid, out int count);
+                    plannedAbilityUseCounts[buffGuid] = count + 1;
+                }
 
-        /// <summary>
-        /// ★ v3.8.67: Phase 6 공격 계획 (기존 폴백 → 메인 경로로 승격)
-        /// ★ v3.0.49: Weapon != null 조건 제거 - 사이킥/수류탄 능력 허용
-        /// ★ v3.0.50: AoE 아군 피해 체크 추가
-        /// </summary>
+                actions.Add(allyBuffAction);
+            }
+        }
+
+
+
         private PlannedAction PlanSafeRangedAttackFallback(Situation situation, ref float remainingAP, ref float remainingMP,
             HashSet<string> excludeTargetIds = null, HashSet<string> excludeAbilityGuids = null)
         {
             var rangedAttacks = situation.AvailableAttacks
-                .Where(a => !a.IsMelee)
+                .Where(a => !a.IsMelee || !situation.PrefersRanged)
                 .Where(a => !AbilityDatabase.IsDangerousAoE(a))
                 .Where(a => !IsAbilityExcluded(a, excludeAbilityGuids))
                 .OrderBy(a => CombatAPI.GetAbilityAPCost(a))
@@ -730,8 +651,9 @@ namespace CompanionAI_v3.Planning.Plans
                     candidateTargets.Add(hittable);
             }
 
-            if (situation.NearestEnemy != null && !candidateTargets.Contains(situation.NearestEnemy) && !IsExcluded(situation.NearestEnemy, excludeTargetIds))
-                candidateTargets.Add(situation.NearestEnemy);
+            var nearestAllowed = SituationAnalyzer.NearestAllowedEnemy(situation, situation.Unit);
+            if (nearestAllowed != null && !candidateTargets.Contains(nearestAllowed) && !IsExcluded(nearestAllowed, excludeTargetIds))
+                candidateTargets.Add(nearestAllowed);
 
             if (candidateTargets.Count == 0) return null;
 
@@ -741,11 +663,9 @@ namespace CompanionAI_v3.Planning.Plans
 
                 foreach (var attack in rangedAttacks)
                 {
-                    // 실비용 사용(bonus usage 시 0). 원가로 gate/차감하면 무료 공격을 과금해 plan 누락/AP 드리프트.
                     float cost = CombatAPI.GetEffectiveAPCost(attack);
                     if (cost > remainingAP) continue;
 
-                    // ★ v3.8.64: AoESafetyChecker 통합 (간이 3타일 체크 → 게임 기반 스캐터 패턴)
                     if (attack.Blueprint?.CanTargetFriends == true)
                     {
                         if (!AoESafetyChecker.IsAoESafeForUnitTarget(attack, situation.Unit, target, situation.Allies))
@@ -760,7 +680,6 @@ namespace CompanionAI_v3.Planning.Plans
                     {
                         remainingAP -= cost;
 
-                        // ★ MP 추적
                         float mpCost = CombatAPI.GetAbilityMPCost(attack);
                         remainingMP -= mpCost;
                         if (remainingMP < 0) remainingMP = 0;
@@ -774,13 +693,9 @@ namespace CompanionAI_v3.Planning.Plans
             return null;
         }
 
-        /// <summary>
-        /// ★ v3.7.06: 사역마/아군 방향으로 이동 (버프 시전 범위 확보)
-        /// </summary>
         private PlannedAction PlanMoveTowardAllies(Situation situation, float remainingMP)
         {
             if (remainingMP <= 0) return null;
-            // ★ v3.111.13: 임시턴 스킵 — AP/MP 부족으로 이동 실패 → fallback 버그.
             //   v3.111.9 sprinkle(Phase 9) push-down.
             if (situation.IsExtraTurn)
             {
@@ -791,21 +706,17 @@ namespace CompanionAI_v3.Planning.Plans
             var unit = situation.Unit;
             if (unit == null) return null;
 
-            // 목표 위치 결정: 사역마 위치 또는 아군 밀집 중심
             UnityEngine.Vector3 targetPos;
             string moveReason;
 
             if (situation.HasFamiliar && situation.Familiar != null)
             {
-                // 사역마가 있으면 사역마 위치로 이동
                 targetPos = situation.FamiliarPosition;
                 var typeName = FamiliarAPI.GetFamiliarTypeName(situation.FamiliarType);
                 moveReason = $"Move toward {typeName} for buff range";
             }
-            // ★ v3.18.6: Allies 사용 — 이동 중심점 계산에 사역마 포함 (정확한 위치 계산)
             else if (situation.Allies != null && situation.Allies.Any(a => a != null && !a.LifeState.IsDead))
             {
-                // 아군 밀집 중심점 계산
                 var livingAllies = situation.Allies.Where(a => a != null && !a.LifeState.IsDead).ToList();
                 var centerX = livingAllies.Average(a => a.Position.x);
                 var centerY = livingAllies.Average(a => a.Position.y);
@@ -818,15 +729,13 @@ namespace CompanionAI_v3.Planning.Plans
                 return null;
             }
 
-            // 현재 거리 확인
             float currentDist = UnityEngine.Vector3.Distance(unit.Position, targetPos);
-            if (currentDist <= 10f)  // 이미 충분히 가까움
+            if (currentDist <= 10f)
             {
                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[Support] Already close to target position ({currentDist:F1}m)");
                 return null;
             }
 
-            // 도달 가능한 타일 획득
             var tiles = MovementAPI.FindAllReachableTilesSync(unit, remainingMP);
             if (tiles == null || tiles.Count == 0)
             {
@@ -834,11 +743,9 @@ namespace CompanionAI_v3.Planning.Plans
                 return null;
             }
 
-            // 목표 위치에 가장 가까운 타일 찾기
             UnityEngine.Vector3? bestPos = null;
-            float bestDist = currentDist;  // 현재보다 가까워야 함
+            float bestDist = currentDist;
 
-            // ★ v3.18.18: DamagingAoE 회피
             bool avoidHazardZones = !situation.NeedsAoEEvacuation;
 
             foreach (var kvp in tiles)
@@ -851,14 +758,12 @@ namespace CompanionAI_v3.Planning.Plans
 
                 var pos = node.Vector3Position;
 
-                // ★ v3.18.18: DamagingAoE 위치 필터링
                 if (avoidHazardZones && CombatAPI.IsPositionInHazardZone(pos, unit))
                     continue;
 
                 float dist = UnityEngine.Vector3.Distance(pos, targetPos);
 
-                // 현재보다 가깝고, 지금까지 중 최고면 선택
-                if (dist < bestDist - 1f)  // 최소 1m 이상 가까워야 함
+                if (dist < bestDist - 1f)
                 {
                     bestDist = dist;
                     bestPos = pos;

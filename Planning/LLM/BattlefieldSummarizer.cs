@@ -1,5 +1,4 @@
 // Planning/LLM/BattlefieldSummarizer.cs
-// ★ Phase 3: 전장 상태를 LLM Judge 컨텍스트용 compact markdown으로 요약.
 using System.Collections.Generic;
 using System.Text;
 using Kingmaker.EntitySystem.Entities;
@@ -9,22 +8,12 @@ using CompanionAI_v3.Settings;
 
 namespace CompanionAI_v3.Planning.LLM
 {
-    /// <summary>
-    /// ★ Phase 3: 전장 상태를 LLM 컨텍스트용 자연어로 요약.
-    /// ~300 토큰의 compact markdown key-value 형식.
-    /// ASCII 그리드 맵이 아닌 핵심 전술 정보만 압축.
-    /// </summary>
     public static class BattlefieldSummarizer
     {
-        // 재사용 StringBuilder (GC 방지)
         private static readonly StringBuilder _sb = new StringBuilder(512);
 
-        // 클러스터 감지용 임시 리스트 (GC 방지)
         private static readonly List<BaseUnitEntity> _tempClusterCheck = new List<BaseUnitEntity>(16);
 
-        /// <summary>
-        /// Situation → compact markdown 요약 (~300 tokens).
-        /// </summary>
         public static string Summarize(Situation situation)
         {
             if (situation?.Unit == null) return "(no situation)";
@@ -101,7 +90,6 @@ namespace CompanionAI_v3.Planning.LLM
             {
                 var ally = allies[i];
                 if (ally == null || !ally.IsConscious) continue;
-                // 자기 자신 제외
                 if (ally == situation.Unit) continue;
 
                 if (!first) _sb.Append(", ");
@@ -136,7 +124,6 @@ namespace CompanionAI_v3.Planning.LLM
                 return;
             }
 
-            // 클러스터 감지: 3+ enemies within 3 tiles of each other
             _tempClusterCheck.Clear();
             for (int i = 0; i < enemies.Count; i++)
             {
@@ -144,7 +131,6 @@ namespace CompanionAI_v3.Planning.LLM
                     _tempClusterCheck.Add(enemies[i]);
             }
 
-            // 간단한 클러스터 감지 — 어떤 적이 3타일 내에 2+ 다른 적이 있는지
             var clustered = new HashSet<BaseUnitEntity>();
             for (int i = 0; i < _tempClusterCheck.Count; i++)
             {
@@ -158,21 +144,18 @@ namespace CompanionAI_v3.Planning.LLM
                 if (nearCount >= 2) clustered.Add(_tempClusterCheck[i]);
             }
 
-            // 이름 기반 그룹핑 — 같은 이름의 적 묶기
             var nameGroups = new Dictionary<string, List<BaseUnitEntity>>(8);
             for (int i = 0; i < _tempClusterCheck.Count; i++)
             {
                 var e = _tempClusterCheck[i];
                 string eName = e.CharacterName ?? "Enemy";
 
-                // BestTarget이나 고유 적은 개별 표시
                 bool isBestTarget = situation.BestTarget != null
                     && e.UniqueId == situation.BestTarget.UniqueId;
                 bool isLowHP = CombatAPI.GetHPPercent(e) < 40f;
 
                 if (isBestTarget || isLowHP)
                 {
-                    // 개별 표시 — 고유 키 사용
                     nameGroups["__unique_" + i] = new List<BaseUnitEntity> { e };
                 }
                 else
@@ -194,17 +177,14 @@ namespace CompanionAI_v3.Planning.LLM
                 var group = kvp.Value;
                 if (group.Count == 1)
                 {
-                    // 개별 적
                     var e = group[0];
                     AppendSingleEnemy(e, situation, clustered);
                 }
                 else
                 {
-                    // 그룹화된 적 (예: "Cultist x3")
                     string gName = kvp.Key;
                     _sb.Append(gName).Append(" x").Append(group.Count);
 
-                    // 평균 거리
                     float totalDist = 0f;
                     bool anyClust = false;
                     for (int i = 0; i < group.Count; i++)
@@ -258,7 +238,6 @@ namespace CompanionAI_v3.Planning.LLM
             if (round > 0) _sb.Append("Round ").Append(round).Append(", ");
             _sb.Append(allyCount).Append(" vs ").Append(enemyCount);
 
-            // 수적 우위 판단
             if (allyCount > enemyCount + 1)
                 _sb.Append(", allies have advantage");
             else if (enemyCount > allyCount + 1)
@@ -279,14 +258,12 @@ namespace CompanionAI_v3.Planning.LLM
             _sb.Append("**Key factors:** ");
             bool first = true;
 
-            // 킬 가능한 타겟
             if (situation.CanKillBestTarget && situation.BestTarget != null)
             {
                 string tName = situation.BestTarget.CharacterName ?? "target";
                 AppendFactor(ref first, $"{tName} is finishable");
             }
 
-            // AoE 기회 — 클러스터 존재 시
             if (situation.HasAoEAttacks && situation.Enemies != null)
             {
                 int clusteredCount = CountClusteredEnemies(situation.Enemies);
@@ -294,7 +271,6 @@ namespace CompanionAI_v3.Planning.LLM
                     AppendFactor(ref first, $"{clusteredCount} enemies clustered (AoE opportunity)");
             }
 
-            // 아군 위험 (힐 필요)
             if (situation.MostWoundedAlly != null)
             {
                 float mwHP = CombatAPI.GetHPPercent(situation.MostWoundedAlly);
@@ -305,19 +281,15 @@ namespace CompanionAI_v3.Planning.LLM
                 }
             }
 
-            // 자신 HP 위험
             if (situation.IsHPCritical)
                 AppendFactor(ref first, "self HP critical");
 
-            // 재장전 필요
             if (situation.NeedsReload)
                 AppendFactor(ref first, "needs reload");
 
-            // 적이 없으면 공격 불가
             if (!situation.HasHittableEnemies && situation.HasLivingEnemies)
                 AppendFactor(ref first, "no enemies in range, must reposition");
 
-            // 위치 위험 (AoE 구역)
             if (situation.NeedsAoEEvacuation)
                 AppendFactor(ref first, "standing in hazardous zone");
 
@@ -332,11 +304,6 @@ namespace CompanionAI_v3.Planning.LLM
             first = false;
         }
 
-        /// <summary>
-        /// 간단한 클러스터 카운트 — 3타일 내에 2+ 이웃이 있는 적 수.
-        /// ClusterDetector.FindClusters는 정적 버퍼를 사용하므로
-        /// 동시 호출 시 충돌 가능. 여기서는 경량 버전 사용.
-        /// </summary>
         private static int CountClusteredEnemies(List<BaseUnitEntity> enemies)
         {
             int count = 0;

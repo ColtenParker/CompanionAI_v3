@@ -38,18 +38,18 @@ namespace CompanionAI_v3.MachineSpirit
         public float Temperature { get; set; } = 0.8f;
         public KeyCode Hotkey { get; set; } = KeyCode.F2;
 
-        // ★ v3.60.0: Personality, Idle Commentary, Vision
+        // Personality, Idle Commentary, Vision
         public PersonalityType Personality { get; set; } = PersonalityType.Mechanicus;
         public IdleFrequency IdleMode { get; set; } = IdleFrequency.Off;
         public bool EnableVision { get; set; } = false;
 
-        // ★ v3.70.0: Knowledge Base (RAG)
+        // Knowledge Base (RAG)
         public bool EnableKnowledge { get; set; } = true;
 
-        // ★ Per-provider API keys (each provider stores its own key)
+        // Per-provider API keys (each provider stores its own key)
         public Dictionary<ApiProvider, string> ProviderApiKeys { get; set; } = new();
 
-        // ★ Legacy single ApiKey — kept for JSON migration only.
+        // Legacy single ApiKey — kept for JSON migration only.
         //   On first load, if this has a value and ProviderApiKeys is empty,
         //   we migrate it to the current provider's slot.
         public string ApiKey
@@ -95,7 +95,6 @@ namespace CompanionAI_v3.MachineSpirit
                     break;
                 case ApiProvider.Groq:
                     ApiUrl = "https://api.groq.com/openai/v1";
-                    // 이전 기본값 llama-3.3-70b-versatile 은 2026-08-16 자로 Groq 에서 폐기됨.
                     Model = "qwen/qwen3.6-27b";
                     break;
                 case ApiProvider.Gemini:

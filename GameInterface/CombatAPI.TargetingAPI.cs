@@ -1,12 +1,7 @@
-// ★ v3.111.28 (Phase D.2 Session 6): CombatAPI god-file 분리
-// 원본 GameInterface/CombatAPI.cs 의 4 region 을 partial class 로 추출
 //   - Target Scoring System (nested: Accurate Damage Prediction)
 //   - Targeting Detection (v3.1.25)
 //   - Hit Chance API (v3.6.7)
 //   - Flanking API (v3.28.0)
-// 2× CalculateTargetScore private static overloads 포함.
-// Cross-partial: Hit Chance 가 CombatAPI.UnitQueries.cs 의 CalculateEffectiveHitChance 호출
-//   (2 call sites — marker 주석 추가, Session 3 precedent).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,10 +24,6 @@ namespace CompanionAI_v3.GameInterface
     {
         #region Target Scoring System
 
-        /// <summary>
-        /// 타겟 점수 정보
-        /// ★ v3.0.1: 실제 데미지/HP 기반 정보 추가
-        /// </summary>
         public class TargetScore
         {
             public BaseUnitEntity Target { get; set; }
@@ -41,7 +32,6 @@ namespace CompanionAI_v3.GameInterface
             public bool IsHittable { get; set; }
             public float Distance { get; set; }
             public float HPPercent { get; set; }
-            // ★ v3.0.1: 실제 데미지 정보
             public int ActualHP { get; set; }
             public int PredictedMinDamage { get; set; }
             public int PredictedMaxDamage { get; set; }
@@ -51,9 +41,6 @@ namespace CompanionAI_v3.GameInterface
 
         #region Accurate Damage Prediction (v3.0.1)
 
-        /// <summary>
-        /// ★ v3.0.1: 유닛의 실제 현재 HP 반환
-        /// </summary>
         public static int GetActualHP(BaseUnitEntity unit)
         {
             if (unit == null) return 0;
@@ -61,7 +48,6 @@ namespace CompanionAI_v3.GameInterface
             {
                 return unit.Health?.HitPointsLeft ?? 0;
             }
-            // ★ v3.13.0: 안전한 기본값 — 1 (0은 "사망"으로 오판될 위험, 1은 "빈사")
             catch (Exception ex)
             {
                 Log.Engine.Warn($"[CombatAPI] GetActualHP failed for {unit?.CharacterName}: {ex.Message}");
@@ -69,9 +55,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.0.1: 유닛의 최대 HP 반환
-        /// </summary>
         public static int GetActualMaxHP(BaseUnitEntity unit)
         {
             if (unit == null) return 0;
@@ -79,7 +62,6 @@ namespace CompanionAI_v3.GameInterface
             {
                 return unit.Health?.MaxHitPoints ?? 0;
             }
-            // ★ v3.13.0: 안전한 기본값 — 1 (0으로 나눔 방지, HP% 계산 안전)
             catch (Exception ex)
             {
                 Log.Engine.Warn($"[CombatAPI] GetActualMaxHP failed for {unit?.CharacterName}: {ex.Message}");
@@ -87,10 +69,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.8.49: 적 난도 등급 조회
-        /// 게임 BlueprintUnit.DifficultyType (Swarm~ChapterBoss 7단계)
-        /// </summary>
         public static UnitDifficultyType GetDifficultyType(BaseUnitEntity unit)
         {
             if (unit == null) return UnitDifficultyType.Common;
@@ -105,14 +83,8 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        // 예측 예외 1회 경고용 — (0,0,0) 반환을 호출자들이 "데미지 0"과 구분하지 못하므로
-        // 게임 업데이트로 예측 API 가 깨지면 AI 전체가 무음 열화됨. 기본 로그 레벨에서 최소 1회 노출.
         private static bool _damagePredictionFailureWarned;
 
-        /// <summary>
-        /// ★ v3.0.1: 게임 API를 사용한 정확한 데미지 예측
-        /// ability.GetDamagePrediction(target, casterPosition, context) 사용
-        /// </summary>
         public static (int MinDamage, int MaxDamage, int Penetration) GetDamagePrediction(
             AbilityData ability,
             BaseUnitEntity target)
@@ -125,7 +97,6 @@ namespace CompanionAI_v3.GameInterface
                 var caster = ability.Caster as BaseUnitEntity;
                 if (caster == null) return (0, 0, 0);
 
-                // ★ 게임 API: AbilityDataHelper.GetDamagePrediction()
                 var prediction = ability.GetDamagePrediction(target, caster.Position, null);
                 if (prediction == null) return (0, 0, 0);
 
@@ -136,17 +107,14 @@ namespace CompanionAI_v3.GameInterface
                 if (!_damagePredictionFailureWarned)
                 {
                     _damagePredictionFailureWarned = true;
-                    Log.Engine.Warn($"[CombatAPI] GetDamagePrediction failed for '{ability?.Name}' — 0 데미지로 처리됨. " +
-                        $"전투 전반에서 반복되면 게임 업데이트로 예측 API 가 깨진 것: {ex.Message} ({ex.GetType().Name})");
+                    Log.Engine.Warn($"[CombatAPI] GetDamagePrediction failed for '{ability?.Name}' — treated as 0 damage. " +
+                        $"If this repeats all fight, a game update broke the prediction API: {ex.Message} ({ex.GetType().Name})");
                 }
                 else if (Main.IsDebugEnabled) Log.Engine.Error(ex, $"[CombatAPI] GetDamagePrediction error");
                 return (0, 0, 0);
             }
         }
 
-        /// <summary>
-        /// ★ v3.0.1: 1타에 킬 가능 여부 (MinDamage >= CurrentHP)
-        /// </summary>
         public static bool CanKillInOneHit(AbilityData ability, BaseUnitEntity target)
         {
             if (ability == null || target == null) return false;
@@ -158,7 +126,6 @@ namespace CompanionAI_v3.GameInterface
 
                 var (minDamage, maxDamage, _) = GetDamagePrediction(ability, target);
 
-                // 최소 데미지로도 킬 가능
                 return minDamage >= hp;
             }
             catch (Exception ex)
@@ -168,9 +135,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.0.1: 2타에 킬 가능 여부 (MaxDamage * 2 >= CurrentHP)
-        /// </summary>
         public static bool CanKillInTwoHits(AbilityData ability, BaseUnitEntity target)
         {
             if (ability == null || target == null) return false;
@@ -182,7 +146,6 @@ namespace CompanionAI_v3.GameInterface
 
                 var (minDamage, maxDamage, _) = GetDamagePrediction(ability, target);
 
-                // 최대 데미지 2번으로 킬 가능
                 return maxDamage * 2 >= hp;
             }
             catch (Exception ex)
@@ -192,12 +155,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.0.1: 예상 킬 확률 계산 (0.0 ~ 1.0)
-        /// - 1.0 = 확실한 1타 킬 (MinDamage >= HP)
-        /// - 0.5+ = 높은 확률의 1타 킬 (MaxDamage >= HP)
-        /// - 낮음 = 여러 타 필요
-        /// </summary>
         public static float CalculateKillProbability(AbilityData ability, BaseUnitEntity target)
         {
             if (ability == null || target == null) return 0f;
@@ -210,10 +167,8 @@ namespace CompanionAI_v3.GameInterface
                 var (minDamage, maxDamage, _) = GetDamagePrediction(ability, target);
                 if (maxDamage <= 0) return 0f;
 
-                // 최소 데미지로도 킬 가능 → 100%
                 if (minDamage >= hp) return 1.0f;
 
-                // 최대 데미지로 킬 가능 → 확률 계산 (데미지 분포가 균일하다고 가정)
                 if (maxDamage >= hp)
                 {
                     // (maxDamage - hp) / (maxDamage - minDamage)
@@ -222,13 +177,11 @@ namespace CompanionAI_v3.GameInterface
                     return (float)(maxDamage - hp) / range;
                 }
 
-                // 2타 킬 가능성
                 if (maxDamage * 2 >= hp)
                 {
-                    return 0.25f;  // 2타 필요
+                    return 0.25f;
                 }
 
-                // 3타 이상 필요
                 return 0.1f;
             }
             catch (Exception ex)
@@ -238,9 +191,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.0.44: 예상 평균 데미지 계산
-        /// </summary>
         public static float EstimateDamage(AbilityData ability, BaseUnitEntity target)
         {
             if (ability == null || target == null) return 0f;
@@ -248,21 +198,40 @@ namespace CompanionAI_v3.GameInterface
             try
             {
                 var (minDamage, maxDamage, _) = GetDamagePrediction(ability, target);
-                return (minDamage + maxDamage) / 2f;
+                // The prediction is per bullet; a burst lands several on the target.
+                return (minDamage + maxDamage) / 2f * ScatterShotPredictor.ShotsWorth(ability, target);
             }
             catch
             {
-                // 폴백: 레벨 기반 추정
                 return Settings.SC.FallbackEstimateDamage;
             }
         }
 
+        /// <summary>The enemy's strongest weapon attack against the unit, by the game's own damage prediction.</summary>
+        public static float StrongestAttackOn(BaseUnitEntity enemy, BaseUnitEntity unit)
+        {
+            float best = 0f;
+            try
+            {
+                var abilities = enemy?.Abilities?.Enumerable;
+                if (abilities == null) return 0f;
+                foreach (var ability in abilities)
+                {
+                    var data = ability?.Data;
+                    if (data == null || data.Weapon == null) continue;
+                    float dmg = EstimateDamage(data, unit);
+                    if (dmg > best) best = dmg;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, $"[CombatAPI] damage estimate failed: {enemy?.CharacterName} -> {unit?.CharacterName}");
+            }
+            return best;
+        }
+
         #endregion
 
-        /// <summary>
-        /// 모든 적에 대해 타겟 점수 계산 - SituationAnalyzer에서 사용
-        /// ★ v3.0.1: 실제 데미지 예측 기반 스코어링
-        /// </summary>
         public static List<TargetScore> ScoreAllTargets(
             BaseUnitEntity unit,
             List<BaseUnitEntity> enemies,
@@ -287,7 +256,6 @@ namespace CompanionAI_v3.GameInterface
                     Reason = ""
                 };
 
-                // 공격 가능 여부
                 if (attackAbility != null)
                 {
                     var target = new TargetWrapper(enemy);
@@ -296,11 +264,9 @@ namespace CompanionAI_v3.GameInterface
                     if (!score.IsHittable)
                     {
                         score.Reason = reason;
-                        // ★ v3.0.14: Hittable=false 원인 로깅
                         if (Main.IsDebugEnabled) Log.Engine.Debug($"[CombatAPI] Not hittable: {enemy.CharacterName} - {reason} (dist={score.Distance:F1}m, ability={attackAbility.Name})");
                     }
 
-                    // ★ v3.0.1: 실제 데미지 예측
                     var (minDmg, maxDmg, _) = GetDamagePrediction(attackAbility, enemy);
                     score.PredictedMinDamage = minDmg;
                     score.PredictedMaxDamage = maxDmg;
@@ -308,7 +274,6 @@ namespace CompanionAI_v3.GameInterface
                     score.CanKillInTwoHits = maxDmg * 2 >= score.ActualHP && score.ActualHP > 0;
                 }
 
-                // ★ v3.0.1: 실제 데미지 기반 점수 계산
                 score.Score = CalculateTargetScore(unit, enemy, attackAbility, score.IsHittable, preference, score);
 
                 scores.Add(score);
@@ -317,9 +282,6 @@ namespace CompanionAI_v3.GameInterface
             return scores.OrderByDescending(s => s.Score).ToList();
         }
 
-        /// <summary>
-        /// 최적 타겟 찾기
-        /// </summary>
         public static BaseUnitEntity FindBestTarget(
             BaseUnitEntity unit,
             List<BaseUnitEntity> enemies,
@@ -328,7 +290,6 @@ namespace CompanionAI_v3.GameInterface
         {
             var scores = ScoreAllTargets(unit, enemies, attackAbility, preference);
 
-            // 공격 가능한 타겟 중 최고 점수
             var hittable = scores.FirstOrDefault(s => s.IsHittable);
             if (hittable != null)
             {
@@ -336,18 +297,10 @@ namespace CompanionAI_v3.GameInterface
                 return hittable.Target;
             }
 
-            // 공격 불가 시 가장 가까운 적
             var nearest = scores.OrderBy(s => s.Distance).FirstOrDefault();
             return nearest?.Target;
         }
 
-        /// <summary>
-        /// ★ v3.0.1: 실제 데미지 기반 타겟 점수 계산
-        /// - 1타 킬 가능: +50 보너스
-        /// - 2타 킬 가능: +25 보너스
-        /// - HP가 낮을수록: +점수 (1/HP 기반, 게임 AI와 동일)
-        /// - 거리: 근접/원거리 선호도에 따라 보너스
-        /// </summary>
         private static float CalculateTargetScore(
             BaseUnitEntity caster,
             BaseUnitEntity target,
@@ -358,68 +311,55 @@ namespace CompanionAI_v3.GameInterface
         {
             float score = 0f;
 
-            // 기본 점수: 공격 가능 여부
             if (isHittable) score += 100f;
 
-            // ★ v3.0.1: 1타 킬 가능 최우선 (+50)
             if (scoreData != null && scoreData.CanKillInOneHit && isHittable)
             {
                 score += 50f;
                 if (Main.IsDebugEnabled) Log.Engine.Debug($"[Scoring] {target.CharacterName}: +50 (1-hit kill possible, HP={scoreData.ActualHP}, MinDmg={scoreData.PredictedMinDamage})");
             }
-            // 2타 킬 가능 (+25)
             else if (scoreData != null && scoreData.CanKillInTwoHits && isHittable)
             {
                 score += 25f;
                 if (Main.IsDebugEnabled) Log.Engine.Debug($"[Scoring] {target.CharacterName}: +25 (2-hit kill possible)");
             }
 
-            // ★ v3.0.1: HP 점수 - 게임 AI와 동일한 방식 (1/HP)
-            // 낮은 HP = 높은 점수 (최대 +30)
             int actualHP = scoreData?.ActualHP ?? GetActualHP(target);
             if (actualHP > 0)
             {
-                // 1000 / HP 로 정규화 (HP 100 → +10, HP 50 → +20, HP 30 → +33)
                 float hpScore = Math.Min(30f, 1000f / actualHP);
                 score += hpScore;
             }
             else
             {
-                // 폴백: HP% 기반
                 float hpPercent = GetHPPercent(target);
-                score += (100f - hpPercent) * 0.3f;  // 최대 +30
+                score += (100f - hpPercent) * 0.3f;
             }
 
-            // 거리 점수: 가까울수록 높은 점수
             float distance = GetDistance(caster, target);
             if (distance < 30f)
             {
-                score += (30f - distance) * 0.3f;  // 최대 +9
+                score += (30f - distance) * 0.3f;
             }
 
-            // RangePreference 보너스
             if (preference == RangePreference.PreferMelee && distance <= 3f)
             {
-                score += 15f;  // 근접 범위 내
+                score += 15f;
             }
             else if (preference == RangePreference.PreferRanged && distance >= 5f && distance <= 15f)
             {
-                score += 12f;  // 최적 원거리
+                score += 12f;
             }
 
-            // ★ v3.0.1: 킬 확률 보너스 (데미지 예측 기반)
             if (attackAbility != null && isHittable)
             {
                 float killProb = CalculateKillProbability(attackAbility, target);
-                score += killProb * 20f;  // 최대 +20 (100% 킬 확률)
+                score += killProb * 20f;
             }
 
             return score;
         }
 
-        /// <summary>
-        /// Legacy 호환: 이전 시그니처 유지
-        /// </summary>
         private static float CalculateTargetScore(
             BaseUnitEntity caster,
             BaseUnitEntity target,
@@ -429,9 +369,6 @@ namespace CompanionAI_v3.GameInterface
             return CalculateTargetScore(caster, target, null, isHittable, preference, null);
         }
 
-        /// <summary>
-        /// 타겟이 실제로 공격 가능한지 확인 (Hittable check)
-        /// </summary>
         public static bool CheckIfHittable(BaseUnitEntity unit, BaseUnitEntity target, AbilityData attackAbility)
         {
             if (unit == null || target == null) return false;
@@ -443,7 +380,6 @@ namespace CompanionAI_v3.GameInterface
                 return CanUseAbilityOn(attackAbility, targetWrapper, out reason);
             }
 
-            // 능력 없으면 거리로만 추정
             float dist = GetDistance(unit, target);
             return dist <= 15f;
         }
@@ -452,9 +388,6 @@ namespace CompanionAI_v3.GameInterface
 
         #region Targeting Detection (v3.1.25)
 
-        /// <summary>
-        /// ★ v3.1.25: 적이 특정 유닛을 타겟팅 중인지 확인
-        /// </summary>
         public static bool IsTargeting(BaseUnitEntity enemy, BaseUnitEntity target)
         {
             if (enemy?.CombatState == null || target == null) return false;
@@ -469,9 +402,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.1.25: 특정 아군을 타겟팅 중인 적 목록 조회
-        /// </summary>
         public static List<BaseUnitEntity> GetEnemiesTargeting(
             BaseUnitEntity ally,
             List<BaseUnitEntity> enemies)
@@ -487,10 +417,6 @@ namespace CompanionAI_v3.GameInterface
             return targeting;
         }
 
-        /// <summary>
-        /// ★ v3.1.25: 아군(특정 유닛 제외)을 타겟팅 중인 모든 적 조회
-        /// 탱커가 호출할 때: excludeUnit = 탱커 자신 (탱커 타겟팅 적은 이미 어그로 잡힌 상태)
-        /// </summary>
         public static List<BaseUnitEntity> GetEnemiesTargetingAllies(
             BaseUnitEntity excludeUnit,
             List<BaseUnitEntity> allies,
@@ -511,9 +437,6 @@ namespace CompanionAI_v3.GameInterface
             return targeting;
         }
 
-        /// <summary>
-        /// ★ v3.1.25: 위협받는 아군 수 (탱커 제외)
-        /// </summary>
         public static int CountAlliesUnderThreat(
             BaseUnitEntity excludeUnit,
             List<BaseUnitEntity> allies,
@@ -538,39 +461,26 @@ namespace CompanionAI_v3.GameInterface
 
         #region Hit Chance API (v3.6.7)
 
-        /// <summary>
-        /// ★ v3.6.7: 명중률 정보 구조체
-        /// </summary>
         public class HitChanceInfo
         {
-            /// <summary>★ v3.26.0: 실질 명중률 (BS × (1-Dodge) × (1-Parry), 1-95%)</summary>
             public int HitChance { get; set; }
 
-            /// <summary>★ v3.26.0: BS 기반 원본 명중률 (dodge/parry 미반영)</summary>
             public int RawBSHitChance { get; set; }
 
-            /// <summary>★ v3.26.0: 추정 회피율 (0-95%)</summary>
             public int EstimatedDodgeChance { get; set; }
 
-            /// <summary>★ v3.26.0: 추정 패리율 (0-95%, 근접만)</summary>
             public int EstimatedParryChance { get; set; }
 
-            /// <summary>거리 계수 (1.0=최적, 0.5=절반 이상, 0.0=사거리 초과)</summary>
             public float DistanceFactor { get; set; }
 
-            /// <summary>엄폐 타입</summary>
             public LosCalculations.CoverType CoverType { get; set; }
 
-            /// <summary>최적 거리 내에 있는지 (DistanceFactor >= 1.0)</summary>
             public bool IsInOptimalRange => DistanceFactor >= 1.0f;
 
-            /// <summary>최대 사거리 내에 있는지 (DistanceFactor > 0)</summary>
             public bool IsInRange => DistanceFactor > 0f;
 
-            /// <summary>명중률이 낮은지 (50% 미만)</summary>
             public bool IsLowHitChance => HitChance < 50;
 
-            /// <summary>명중률이 매우 낮은지 (30% 미만)</summary>
             public bool IsVeryLowHitChance => HitChance < 30;
 
             public override string ToString()
@@ -579,14 +489,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.6.7: 원거리 공격의 명중률 계산
-        /// RuleCalculateHitChances 룰 시스템 사용
-        /// </summary>
-        /// <param name="ability">공격 능력</param>
-        /// <param name="attacker">공격자</param>
-        /// <param name="target">타겟</param>
-        /// <returns>명중률 정보 (null if 계산 실패)</returns>
         public static HitChanceInfo GetHitChance(AbilityData ability, BaseUnitEntity attacker, BaseUnitEntity target)
         {
             if (ability == null || attacker == null || target == null)
@@ -598,17 +500,15 @@ namespace CompanionAI_v3.GameInterface
                 float distanceFactor = 1.0f;
                 var coverType = LosCalculations.CoverType.None;
 
-                // ★ v3.6.8: 근접/Scatter 공격은 BS 100% (게임 로직 동일)
                 if (ability.IsMelee || ability.IsScatter)
                 {
                     rawHitChance = 100;
                 }
                 else
                 {
-                    // RuleCalculateHitChances 트리거
                     var hitRule = new RuleCalculateHitChances(
                         attacker, target, ability,
-                        0,  // burstIndex (첫 발)
+                        0,
                         attacker.Position, target.Position
                     );
                     Rulebook.Trigger(hitRule);
@@ -618,7 +518,6 @@ namespace CompanionAI_v3.GameInterface
                     coverType = hitRule.ResultLos;
                 }
 
-                // ★ v3.26.0: Dodge/Parry 추정 → 실질 명중률 계산
                 int dodgeChance = EstimateDodgeChance(target, attacker, ability);
                 int parryChance = EstimateParryChance(target, attacker, ability);
                 // Helper: CombatAPI.UnitQueries.cs
@@ -626,8 +525,8 @@ namespace CompanionAI_v3.GameInterface
 
                 var result = new HitChanceInfo
                 {
-                    HitChance = effectiveHitChance,        // 실질 명중률
-                    RawBSHitChance = rawHitChance,         // 원본 보존
+                    HitChance = effectiveHitChance,
+                    RawBSHitChance = rawHitChance,
                     EstimatedDodgeChance = dodgeChance,
                     EstimatedParryChance = parryChance,
                     DistanceFactor = distanceFactor,
@@ -647,9 +546,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.6.7: 특정 위치에서 공격 시 명중률 계산 (이동 계획용)
-        /// </summary>
         public static HitChanceInfo GetHitChanceFromPosition(
             AbilityData ability,
             BaseUnitEntity attacker,
@@ -665,7 +561,6 @@ namespace CompanionAI_v3.GameInterface
                 float distanceFactor = 1.0f;
                 var coverType = LosCalculations.CoverType.None;
 
-                // ★ v3.6.8: 근접/Scatter 공격은 BS 100%
                 if (ability.IsMelee || ability.IsScatter)
                 {
                     rawHitChance = 100;
@@ -675,7 +570,7 @@ namespace CompanionAI_v3.GameInterface
                     var hitRule = new RuleCalculateHitChances(
                         attacker, target, ability,
                         0,
-                        attackerPosition,  // 가상 위치에서 계산
+                        attackerPosition,
                         target.Position
                     );
                     Rulebook.Trigger(hitRule);
@@ -685,7 +580,6 @@ namespace CompanionAI_v3.GameInterface
                     coverType = hitRule.ResultLos;
                 }
 
-                // ★ v3.26.0: Dodge/Parry 추정 → 실질 명중률
                 int dodgeChance = EstimateDodgeChance(target, attacker, ability);
                 int parryChance = EstimateParryChance(target, attacker, ability);
                 // Helper: CombatAPI.UnitQueries.cs
@@ -708,33 +602,24 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.6.7: 거리 계수만 빠르게 계산 (이동 계획 최적화용)
-        /// - 1.0 = 최대 사거리의 절반 이내 (최적)
-        /// - 0.5 = 절반 초과 ~ 최대 사거리 (명중률 절반)
-        /// - 0.0 = 최대 사거리 초과 (명중 불가)
-        /// </summary>
         public static float GetDistanceFactor(AbilityData ability, Vector3 attackerPos, Vector3 targetPos)
         {
             if (ability == null) return 0f;
 
             try
             {
-                // 무기 최대 사거리 (타일 단위)
                 int maxRange = ability.RangeCells;
                 if (maxRange <= 0 || maxRange >= 1000) return 1.0f;  // Unlimited
 
-                // 실제 거리 (타일 단위)
                 float distanceTiles = GetDistanceInTiles(attackerPos, targetPos);
 
-                // 거리 계수 계산 (게임 로직 동일)
                 float halfRange = maxRange / 2f;
                 if (distanceTiles <= halfRange)
-                    return 1.0f;  // 최적 거리
+                    return 1.0f;
                 else if (distanceTiles <= maxRange)
-                    return 0.5f;  // 절반 거리
+                    return 0.5f;
                 else
-                    return 0.0f;  // 사거리 초과
+                    return 0.0f;
             }
             catch
             {
@@ -742,9 +627,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.6.7: 최적 사거리(명중률 100% 적용) 타일 수 반환
-        /// </summary>
         public static float GetOptimalRangeInTiles(AbilityData ability)
         {
             if (ability == null) return 0f;
@@ -753,11 +635,11 @@ namespace CompanionAI_v3.GameInterface
             {
                 int maxRange = ability.RangeCells;
                 if (maxRange <= 0 || maxRange >= 1000) return 1000f;  // Unlimited
-                return maxRange / 2f;  // 최적 = 최대 사거리의 절반
+                return maxRange / 2f;
             }
             catch
             {
-                return 10f;  // 폴백
+                return 10f;
             }
         }
 
@@ -765,10 +647,7 @@ namespace CompanionAI_v3.GameInterface
 
         #region Flanking API (v3.28.0)
 
-        // ─── ★ v3.28.0: 플랭킹 (공격 방향) API ─────────────────────────────
-        // CustomGraphHelper.GetWarhammerAttackSide()를 래핑하여 AI 포지셔닝에 활용
 
-        /// <summary>공격 방향의 전투 측면 판정 (Front/Left/Right/Back)</summary>
         public static WarhammerCombatSide GetAttackSide(BaseUnitEntity target, Vector3 attackerPosition)
         {
             try
@@ -782,10 +661,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// 플랭킹 보너스 점수 (Back=1.0, Side=0.5, Front=0.0)
-        /// 포지셔닝 및 타겟 스코어링에서 후방/측면 공격 보너스 부여용
-        /// </summary>
         public static float GetFlankingBonus(BaseUnitEntity target, Vector3 attackerPosition)
         {
             var side = GetAttackSide(target, attackerPosition);

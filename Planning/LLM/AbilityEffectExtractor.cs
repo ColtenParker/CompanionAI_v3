@@ -1,25 +1,14 @@
 // Planning/LLM/AbilityEffectExtractor.cs
-// ★ Skill Effect Awareness: AbilityFlags + Timing → 짧은 영어 효과 라벨
-// LLM 프롬프트에 주입되어 스킬 부가효과(Run and Gun의 보너스 MP 등)를 인식시킴
 using System.Text;
 using CompanionAI_v3.Data;
 using Kingmaker.UnitLogic.Abilities.Blueprints;
 
 namespace CompanionAI_v3.Planning.LLM
 {
-    /// <summary>
-    /// AbilityInfo / BlueprintAbility 메타데이터를 LLM-친화적 영어 라벨로 변환.
-    /// 순수 함수 — 게임 API 호출 없음, 캐시 가능.
-    /// 결과는 AbilityEffectCache에 저장됨.
-    /// </summary>
     public static class AbilityEffectExtractor
     {
         private const int MAX_LABEL_LENGTH = 60;
 
-        /// <summary>
-        /// AbilityInfo (hand-curated DB 항목) → 효과 라벨.
-        /// Timing이 base, Flags가 modifier 역할.
-        /// </summary>
         public static string ExtractFromInfo(AbilityDatabase.AbilityInfo info)
         {
             if (info == null) return "";
@@ -37,11 +26,6 @@ namespace CompanionAI_v3.Planning.LLM
             return Truncate(sb.ToString());
         }
 
-        /// <summary>
-        /// BlueprintAbility (게임 데이터) → 효과 라벨.
-        /// AbilityDatabase에 없는 ability용 폴백.
-        /// 게임 API 속성 (range, AbilityTags 등)에서 직접 추출.
-        /// </summary>
         public static string ExtractFromBlueprint(Kingmaker.UnitLogic.Abilities.Blueprints.BlueprintAbility ability)
         {
             if (ability == null) return "";
@@ -50,9 +34,6 @@ namespace CompanionAI_v3.Planning.LLM
 
             try
             {
-                // AbilityTag 기반 분류 (가장 신뢰할 수 있는 게임 API)
-                // 주: 이 게임 버전의 enum은 Kingmaker.UnitLogic.Abilities.Blueprints 네임스페이스에 위치
-                //     사용 가능 값: None, Heal, ThrowingGrenade, UsingCombatDrug, StarshipShotAbility, StarshipUltimateAbility, Trap
                 var tag = ability.AbilityTag;
                 if (tag != Kingmaker.UnitLogic.Abilities.Blueprints.AbilityTag.None)
                 {
@@ -61,7 +42,6 @@ namespace CompanionAI_v3.Planning.LLM
                         sb.Append(tagLabel);
                 }
 
-                // Range 정보 (있으면)
                 if (ability.Range == Kingmaker.UnitLogic.Abilities.Blueprints.AbilityRange.Personal)
                 {
                     if (sb.Length > 0) sb.Append(", ");
@@ -74,7 +54,6 @@ namespace CompanionAI_v3.Planning.LLM
                 }
 
                 // Free action (BlueprintAbility.IsFreeAction)
-                // 주: 이 게임 버전에는 BlueprintAbility.ActionType 속성이 없음, IsFreeAction bool 사용
                 if (ability.IsFreeAction)
                 {
                     if (sb.Length > 0) sb.Append(", ");
@@ -83,7 +62,6 @@ namespace CompanionAI_v3.Planning.LLM
             }
             catch
             {
-                // Game API 호출 실패 시 빈 라벨 반환 (안전 폴백)
                 return "";
             }
 
@@ -117,7 +95,6 @@ namespace CompanionAI_v3.Planning.LLM
         }
 
         // ═══════════════════════════════════════════════════════════
-        // Timing 변환
         // ═══════════════════════════════════════════════════════════
 
         private static string TimingToLabel(AbilityTiming timing)
@@ -176,7 +153,6 @@ namespace CompanionAI_v3.Planning.LLM
         }
 
         // ═══════════════════════════════════════════════════════════
-        // Flag 변환 (suffix로 추가)
         // ═══════════════════════════════════════════════════════════
 
         private static void AppendFlagModifiers(StringBuilder sb, AbilityFlags flags, AbilityTiming timing)
@@ -189,7 +165,6 @@ namespace CompanionAI_v3.Planning.LLM
             bool suppressCC = (timing == AbilityTiming.CrowdControl);
             bool suppressDOT = (timing == AbilityTiming.DOTIntensify);
 
-            // 가장 중요한 플래그만 선택 (토큰 절약)
             if ((flags & AbilityFlags.IsRetreatCapable) != 0)
                 Append(sb, "grants retreat movement");
 

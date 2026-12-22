@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using Kingmaker.EntitySystem.Entities;
+using Kingmaker.Items;
+using Kingmaker.Pathfinding;
 using CompanionAI_v3.Analysis;
 using CompanionAI_v3.Core;
 using CompanionAI_v3.GameInterface;
@@ -11,15 +14,8 @@ namespace CompanionAI_v3.Planning.Plans
         #region Weapon Set Rotation (v3.9.72, v3.9.74)
 
         /// <summary>
-        /// ★ v3.9.72: 무기 세트 전환 계획
         ///
-        /// 설계: 대체 세트로의 전환만 계획 (구체적 공격 X)
-        /// 전환 실행 후 plan이 완료되면, TurnOrchestrator의 자연 re-analysis 사이클에서
-        /// 새 무기 세트의 능력으로 fresh plan 생성 → 공격 자동 계획
         ///
-        /// 이전 설계(전환+공격 한꺼번에 계획)의 문제:
-        /// - 비활성 세트 능력의 AbilityData는 Fact 비활성 → IsRestricted=true
-        /// - 임시 전환으로 수집한 AbilityData도 전환 복원 후 stale
         /// </summary>
         protected List<PlannedAction> PlanWeaponSetRotationAttack(Situation situation, ref float remainingAP)
         {
@@ -27,7 +23,6 @@ namespace CompanionAI_v3.Planning.Plans
 
             if (!situation.WeaponRotationAvailable) return actions;
 
-            // 전환 횟수 상한 체크
             var rotationConfig = Settings.AIConfig.GetWeaponRotationConfig();
             var turnState = Core.TurnOrchestrator.Instance?.GetCurrentTurnState();
             if (turnState != null && turnState.WeaponSwitchCount >= rotationConfig.MaxSwitchesPerTurn)
@@ -36,14 +31,12 @@ namespace CompanionAI_v3.Planning.Plans
                 return actions;
             }
 
-            // AP가 최소 1 이상 남아야 전환 후 공격 가능
-            if (remainingAP < 1f) return actions;
+            // Switching sets costs no AP in the game (SwitchHandEquipmentGameCommand).
 
             int alternateSet = situation.CurrentWeaponSetIndex == 0 ? 1 : 0;
             var alternateSetData = situation.WeaponSetData?[alternateSet];
             string alternateName = alternateSetData?.PrimaryWeaponName ?? $"Set{alternateSet}";
 
-            // WeaponSwitch만 계획 — 전환 후 re-analysis에서 공격 자동 계획
             var switchAction = PlannedAction.WeaponSwitch(alternateSet,
                 $"Switch to {alternateName} for rotation");
 
@@ -56,11 +49,7 @@ namespace CompanionAI_v3.Planning.Plans
         }
 
         /// <summary>
-        /// ★ v3.9.74: Switch-First 조건 판단
-        /// 현재 무기가 무용하고 대체 무기가 도움이 될 때 true
         ///
-        /// 전제 조건: 호출자가 WeaponRotationAvailable && !HasHittableEnemies를 이미 체크
-        /// 이 메서드는 무기 타입 비교만 수행
         /// </summary>
         protected bool ShouldSwitchFirst(Situation situation)
         {
@@ -77,62 +66,57 @@ namespace CompanionAI_v3.Planning.Plans
 
             if (!altSet.HasWeapons) return false;
 
-            // Case 1: 현재 근접 전용 + 적이 먼 거리 + 대체에 원거리 무기
-            if (currentSet.HasMeleeWeapon && !currentSet.HasRangedWeapon
-                && altSet.HasRangedWeapon
-                && situation.NearestEnemyDistance > 3f)
+            // Nothing is hittable because this turn's weapon attack is spent, not because of
+            // range: the other set shares the cooldown, so switching would only switch back.
+            if (!situation.HasWeaponSwitchBonus && CombatAPI.AreAllWeaponAttacksOnCooldown(situation.Unit))
             {
-                if (Main.IsDebugEnabled) Log.Planning.Debug($"[{RoleName}] ShouldSwitchFirst: melee only, enemy at {situation.NearestEnemyDistance:F1} tiles, alt has ranged");
+                Log.Planning.Info($"[{RoleName}] ShouldSwitchFirst: weapon attacks on shared cooldown, no swap bonus — not switching");
+                return false;
+            }
+
+            // A melee set takes the gun only when no enemy can be walked up to and struck this turn: "nothing hittable"
+            // is judged from where the unit stands, before any move.
+            if (currentSet.HasMeleeWeapon && !currentSet.HasRangedWeapon && altSet.HasRangedWeapon)
+            {
+                if (AnyEnemyReachableOnFoot(situation, currentSet)) return false;
+                Log.Planning.Info($"[{RoleName}] ShouldSwitchFirst: no enemy reachable on foot with {currentSet.PrimaryWeaponName}, taking {altSet.PrimaryWeaponName}");
                 return true;
             }
 
-            // Case 2: 재장전 필요 + 대체 세트에 무기 있음
             if (situation.NeedsReload && altSet.HasWeapons)
             {
                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[{RoleName}] ShouldSwitchFirst: needs reload, alt has weapons");
                 return true;
             }
 
-            // Case 3: 무기 타입이 다름 (근접↔원거리)
             bool currentIsRangedOnly = currentSet.HasRangedWeapon && !currentSet.HasMeleeWeapon;
             bool altIsRangedOnly = altSet.HasRangedWeapon && !altSet.HasMeleeWeapon;
             if (currentIsRangedOnly != altIsRangedOnly)
             {
-                // ★ v3.9.78: 원거리→근접 전환 시 도달 가능성 검증
-                // 적이 근접 도달 불가 거리면 전환 무의미 — 포지셔닝이 나음
-                // 근접 도달 = 근접 사거리 + 남은 MP (이동 후 공격 가능)
                 if (currentIsRangedOnly && altSet.HasMeleeWeapon)
                 {
-                    float meleeReach = altSet.PrimaryWeaponRange > 0 ? altSet.PrimaryWeaponRange : 2f;
-                    float mp = CombatAPI.GetCurrentMP(situation.Unit);
-                    if (situation.NearestEnemyDistance > meleeReach + mp)
+                    // Same test as the way back (ShouldReturnToMainSet), so the two never undo each other.
+                    if (AnyEnemyReachableOnFoot(situation, altSet))
                     {
-                        if (Main.IsDebugEnabled) Log.Planning.Debug($"[{RoleName}] ShouldSwitchFirst: Case 3 ranged→melee skip — " +
-                            $"enemy at {situation.NearestEnemyDistance:F1} > melee reach {meleeReach:F0} + MP {mp:F1}");
-                        // Case 4로 fall through — altRange 체크에서 재판단
-                    }
-                    else
-                    {
-                        if (Main.IsDebugEnabled) Log.Planning.Debug($"[{RoleName}] ShouldSwitchFirst: ranged→melee, enemy reachable " +
-                            $"(dist={situation.NearestEnemyDistance:F1} <= reach {meleeReach:F0} + MP {mp:F1})");
+                        Log.Planning.Info($"[{RoleName}] ShouldSwitchFirst: ranged→melee, an enemy is reachable on foot with {altSet.PrimaryWeaponName}");
                         return true;
                     }
+                    if (Main.IsDebugEnabled) Log.Planning.Debug($"[{RoleName}] ShouldSwitchFirst: ranged→melee skip, no enemy reachable on foot");
                 }
                 else
                 {
-                    // 근접→원거리: Case 1이 안 잡은 나머지 (적 ≤ 3f 등)
                     if (Main.IsDebugEnabled) Log.Planning.Debug($"[{RoleName}] ShouldSwitchFirst: melee→ranged type mismatch");
                     return true;
                 }
             }
 
-            // ★ v3.9.76: Case 4: 같은 타입(둘 다 원거리 등)이지만 현재 무기가 hittable=0
-            // 대체 무기 사거리가 최근접 적에 도달 가능하면 전환 시도
-            // 예: 현재 AoE 화염방사기(아군 안전 차단) → 대체 단일타겟 볼터
+            // Same kind of weapon: only a longer reach helps, and only when the enemy is beyond the current one. A miss
+            // from line of sight or cover is no better with the other gun.
             float altRange = altSet.PrimaryWeaponRange;
-            if (altRange > 0 && situation.NearestEnemyDistance <= altRange)
+            float nearest = NearestEnemyTiles(situation);
+            if (altRange > currentSet.PrimaryWeaponRange && nearest > currentSet.PrimaryWeaponRange && nearest <= altRange)
             {
-                if (Main.IsDebugEnabled) Log.Planning.Debug($"[{RoleName}] ShouldSwitchFirst: same type but current unhittable, alt range {altRange:F0} >= enemy dist {situation.NearestEnemyDistance:F1}");
+                Log.Planning.Info($"[{RoleName}] ShouldSwitchFirst: enemy at {nearest:F1} beyond {currentSet.PrimaryWeaponName} ({currentSet.PrimaryWeaponRange:F0}), within {altSet.PrimaryWeaponName} ({altRange:F0})");
                 return true;
             }
 
@@ -140,12 +124,177 @@ namespace CompanionAI_v3.Planning.Plans
         }
 
         /// <summary>
-        /// ★ v3.19.0: 현재 무기가 공격 가능하지만 대체 무기가 확연히 더 효율적인지 판단
-        /// Phase 1.55 조건 완화용 — HasHittableEnemies=true일 때만 호출
+        /// The one switch rule every plan asks: switch before acting when the current set can do nothing useful
+        /// (<see cref="ShouldSwitchFirst"/>), or when the unit is on its backup set and its main set has work again.
+        /// </summary>
+        protected bool WantsWeaponSwitchFirst(Situation situation)
+        {
+            if (!situation.WeaponRotationAvailable) return false;
+            // Keeps the damage figure of the set in hand current, for comparing the two sets.
+            Characters.WeaponSetValue.MeasureHeldSet(situation.Unit, situation.CurrentWeaponSetIndex, situation.Enemies);
+            if (ShouldReturnToMainSet(situation)) return true;
+            if (MainSetHolds(situation)) return false;
+
+            // One switch a turn from here: after a switch (or a return to the main set) this turn, the set in hand stays.
+            // Exception: the switch this turn was back to the main set and it turns out to have nothing (its ability still
+            // on cooldown since it was last measured), so the backup may be taken again.
+            var turnState = Core.TurnOrchestrator.Instance?.GetCurrentTurnState();
+            bool mainCameUpEmpty = turnState != null && turnState.WeaponSwitchCount == 1
+                && situation.CurrentWeaponSetIndex == Characters.CharacterLayer.MainWeaponSet(situation.Unit)
+                && Characters.WeaponSetValue.KnownDamage(situation.Unit, situation.CurrentWeaponSetIndex) <= 0f;
+            if (turnState != null && turnState.WeaponSwitchCount > 0 && !mainCameUpEmpty) return false;
+            // The switch is free but only worth it if an attack can follow.
+            if (CombatAPI.GetCurrentAP(situation.Unit) < 1f) return false;
+            return (!situation.HasHittableEnemies || ShouldSwitchForEffectiveness(situation)) && ShouldSwitchFirst(situation);
+        }
+
+        /// <summary>
+        /// On the backup set while the main set could act: a melee main set with an enemy reachable on foot this turn, or
+        /// a ranged main set with an enemy within its range. Keeps a melee character from staying on its gun once the
+        /// enemy closes in.
+        /// </summary>
+        protected bool ShouldReturnToMainSet(Situation situation)
+        {
+            if (situation.WeaponSetData == null) return false;
+            int mainIdx = Characters.CharacterLayer.MainWeaponSet(situation.Unit);
+            int currentIdx = situation.CurrentWeaponSetIndex;
+            if (mainIdx == currentIdx || mainIdx < 0 || mainIdx >= situation.WeaponSetData.Length) return false;
+
+            // Only at the start of a turn: a switch made this turn (to the backup, or for a bonus attack) is not undone
+            // before it is used.
+            var turnState = Core.TurnOrchestrator.Instance?.GetCurrentTurnState();
+            if (turnState != null && turnState.WeaponSwitchCount > 0) return false;
+
+            var mainSet = situation.WeaponSetData[mainIdx];
+            if (!mainSet.HasWeapons) return false;
+
+            var currentSet = situation.WeaponSetData[currentIdx];
+            var unit = situation.Unit;
+
+            // The main set's own worth: a passive bonus the backup lacks (while the unit has its own abilities to use), or
+            // item abilities that last did more damage than the backup can now.
+            if (Characters.WeaponSetValue.HasOwnBonus(unit, mainIdx, currentIdx)
+                && Characters.WeaponSetValue.OwnAbilitiesLeft(unit))
+            {
+                Log.Planning.Info($"[{RoleName}] ShouldReturnToMainSet: back to {mainSet.PrimaryWeaponName} for its bonus ({string.Join(", ", Characters.WeaponSetValue.WielderBonuses(unit, mainIdx))})");
+                return true;
+            }
+            float mainKnown = Characters.WeaponSetValue.KnownDamage(unit, mainIdx);
+            float currentNow = Characters.WeaponSetValue.KnownDamage(unit, currentIdx);
+            if (mainKnown > 0f && mainKnown > currentNow)
+            {
+                Log.Planning.Info($"[{RoleName}] ShouldReturnToMainSet: back to {mainSet.PrimaryWeaponName}, its abilities last did {mainKnown:F0} vs {currentNow:F0} now");
+                return true;
+            }
+
+            bool mainUseful;
+            if (mainSet.HasMeleeWeapon && !mainSet.HasRangedWeapon)
+                // Back to melee when an enemy is already in reach, or reachable on foot and either the backup has
+                // nothing to shoot or the character holds the front line. A backup gun that can hit keeps a fragile
+                // melee character from walking into a boss it would only reach at its own risk.
+                mainUseful = AnyEnemyInReachNow(situation, mainSet)
+                    || ((!situation.HasHittableEnemies || Characters.CharacterLayer.HoldsFrontline(situation.Unit))
+                        && AnyEnemyReachableOnFoot(situation, mainSet));
+            else if (currentSet.HasMeleeWeapon && !currentSet.HasRangedWeapon)
+                // Gun main, melee backup: the backup was taken because an enemy was reachable on foot; go back once none
+                // is (the same test ShouldSwitchFirst uses the other way, so the two never undo each other).
+                mainUseful = !AnyEnemyReachableOnFoot(situation, currentSet) && !MainGunEmpty(situation.Unit, mainIdx);
+            else
+                mainUseful = mainSet.PrimaryWeaponRange > 0 && NearestEnemyTiles(situation) <= mainSet.PrimaryWeaponRange
+                    && !MainGunEmpty(situation.Unit, mainIdx);
+            if (!mainUseful) return false;
+
+            Log.Planning.Info($"[{RoleName}] ShouldReturnToMainSet: back to {mainSet.PrimaryWeaponName ?? $"Set{mainIdx}"} (main set), an enemy is within its reach this turn");
+            return true;
+        }
+
+        /// <summary>
+        /// Holding the main set beats switching away: it gives a passive bonus the backup lacks while the unit's own
+        /// abilities can still deal damage, or the abilities its items grant can deal at least the damage the backup last
+        /// could (unknown backup counts as less).
+        /// </summary>
+        private bool MainSetHolds(Situation situation)
+        {
+            var unit = situation.Unit;
+            int mainIdx = Characters.CharacterLayer.MainWeaponSet(unit);
+            int currentIdx = situation.CurrentWeaponSetIndex;
+            if (mainIdx != currentIdx) return false;
+            int otherIdx = currentIdx == 0 ? 1 : 0;
+            string mainName = situation.WeaponSetData?[mainIdx]?.PrimaryWeaponName ?? $"Set{mainIdx}";
+
+            if (Characters.WeaponSetValue.HasOwnBonus(unit, mainIdx, otherIdx)
+                && Characters.WeaponSetValue.OwnAbilitiesLeft(unit))
+            {
+                Log.Planning.Info($"[{RoleName}] Holding {mainName} for its bonus ({string.Join(", ", Characters.WeaponSetValue.WielderBonuses(unit, mainIdx))}); own abilities still to use");
+                return true;
+            }
+
+            float mainNow = Characters.WeaponSetValue.KnownDamage(unit, mainIdx);
+            float other = Characters.WeaponSetValue.KnownDamage(unit, otherIdx);
+            if (mainNow > 0f && mainNow >= other)
+            {
+                Log.Planning.Info($"[{RoleName}] Holding {mainName}: its abilities can deal {mainNow:F0} now vs {(other < 0 ? "unknown" : other.ToString("F0"))} from the other set");
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Nearest enemy in tiles (Situation keeps it in metres).</summary>
+        private static float NearestEnemyTiles(Situation situation) => CombatAPI.MetersToTiles(situation.NearestEnemyDistance);
+
+        /// <summary>The main set's gun has no rounds left (going back to it would only mean switching again to reload).</summary>
+        private static bool MainGunEmpty(BaseUnitEntity unit, int setIndex)
+        {
+            var sets = unit?.Body?.HandsEquipmentSets;
+            if (sets == null || setIndex >= sets.Count) return false;
+            var gun = sets[setIndex]?.PrimaryHand?.MaybeItem as ItemEntityWeapon;
+            return gun != null && gun.Blueprint.WarhammerMaxAmmo > 0 && gun.CurrentAmmo <= 0;
+        }
+
+        /// <summary>
+        /// Some enemy can be struck with this melee set this turn: from the unit's own cell, or from a cell it can walk
+        /// to within its MP (the game's path search, walls and enemy bodies included). Distance to the enemy counts its
+        /// body size, as the melee position search does.
+        /// </summary>
+        private static float MeleeReachOf(Data.WeaponSetAnalyzer.WeaponSetAbilities meleeSet) =>
+            meleeSet.PrimaryWeaponRange > 0 ? meleeSet.PrimaryWeaponRange : 1f;
+
+        /// <summary>Some enemy is within this melee set's reach from where the unit stands.</summary>
+        private static bool AnyEnemyInReachNow(Situation situation, Data.WeaponSetAnalyzer.WeaponSetAbilities meleeSet)
+        {
+            float reach = MeleeReachOf(meleeSet);
+            foreach (var enemy in situation.Enemies)
+                if (enemy != null && enemy.IsConscious && CombatAPI.GetDistanceInTiles(situation.Unit, enemy) <= reach) return true;
+            return false;
+        }
+
+        private static bool AnyEnemyReachableOnFoot(Situation situation, Data.WeaponSetAnalyzer.WeaponSetAbilities meleeSet)
+        {
+            var unit = situation.Unit;
+            if (AnyEnemyInReachNow(situation, meleeSet)) return true;
+            float reach = MeleeReachOf(meleeSet);
+            var enemies = new List<BaseUnitEntity>();
+            foreach (var enemy in situation.Enemies)
+            {
+                if (enemy != null && enemy.IsConscious) enemies.Add(enemy);
+            }
+            if (enemies.Count == 0) return false;
+
+            // Whole MP only, as the melee position search counts it.
+            float mp = (int)CombatAPI.GetCurrentMP(unit);
+            if (mp <= 0) return false;
+            foreach (var kvp in MovementAPI.FindAllReachableTilesSync(unit, mp))
+            {
+                if (!kvp.Value.IsCanStand || !(kvp.Key is CustomGridNodeBase node)) continue;
+                var pos = node.Vector3Position;
+                foreach (var enemy in enemies)
+                    if (CombatAPI.GetDistanceInTiles(pos, enemy) <= reach) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         ///
-        /// 전환 조건 (보수적):
-        /// 1. 근접 전용인데 대체 세트에 원거리 있고, 원거리 적이 많음
-        /// 2. 현재 무기 사거리가 짧아서 1명만 공격 가능, 대체 무기는 여러 적 공격 가능
         /// </summary>
         protected bool ShouldSwitchForEffectiveness(Situation situation)
         {
@@ -162,14 +311,11 @@ namespace CompanionAI_v3.Planning.Plans
 
             if (!altSet.HasWeapons) return false;
 
-            // Case 1: 현재 근접 전용 + Hittable 1명 이하 + 대체에 원거리 무기
-            // 근접으로 1명만 때릴 수 있지만, 원거리로 전환하면 여러 적 공격 가능
             if (currentSet.HasMeleeWeapon && !currentSet.HasRangedWeapon
                 && altSet.HasRangedWeapon
                 && situation.HittableEnemies.Count <= 1
                 && situation.Enemies.Count >= 3)
             {
-                // 대체 무기 사거리 내 적 수 확인
                 float altRange = altSet.PrimaryWeaponRange;
                 if (altRange > 0)
                 {
@@ -191,8 +337,6 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // Case 2: 현재 원거리인데 Hittable 0~1명, 대체 근접이 더 많은 적을 때릴 수 있을 때
-            // (적이 가까이 모여있는데 현재 원거리 무기로는 사선/안전 문제로 적중 불가)
             if (currentSet.HasRangedWeapon && !currentSet.HasMeleeWeapon
                 && altSet.HasMeleeWeapon
                 && situation.HittableEnemies.Count <= 1)
@@ -219,13 +363,7 @@ namespace CompanionAI_v3.Planning.Plans
         }
 
         /// <summary>
-        /// ★ v3.9.74: 대체 무기가 현재 위치에서 적에게 도달 가능한지 판단
-        /// Phase 9.5 (Switch-After) 전용 — 전환 후 공격 가능 여부 사전 확인
         ///
-        /// 도달 가능 조건:
-        /// 1. 대체 원거리 무기 사거리 ≥ 최근접 적 거리
-        /// 2. 대체 근접 무기 + 적이 근접 사거리 내 (3타일)
-        /// 3. MP 남아서 이동 가능 (전환 후 re-analysis에서 이동+공격 계획 가능)
         /// </summary>
         protected bool CanAlternateWeaponReach(Situation situation)
         {
@@ -238,9 +376,8 @@ namespace CompanionAI_v3.Planning.Plans
             var altSet = situation.WeaponSetData[altIdx];
             if (!altSet.HasWeapons) return false;
 
-            float enemyDist = situation.NearestEnemyDistance;
+            float enemyDist = NearestEnemyTiles(situation);
 
-            // 원거리 대체 무기: 사거리 내 확인
             if (altSet.HasRangedWeapon && altSet.PrimaryWeaponRange > 0)
             {
                 if (enemyDist <= altSet.PrimaryWeaponRange)
@@ -250,14 +387,12 @@ namespace CompanionAI_v3.Planning.Plans
                 }
             }
 
-            // 근접 대체 무기: 근접 사거리 내 확인
             if (altSet.HasMeleeWeapon && enemyDist <= 3f)
             {
                 if (Main.IsDebugEnabled) Log.Planning.Debug($"[{RoleName}] CanAlternateWeaponReach: melee alt weapon, enemy at {enemyDist:F1} tiles (within melee)");
                 return true;
             }
 
-            // MP 남으면 전환 후 이동 가능 → 도달 가능으로 간주
             float currentMP = CombatAPI.GetCurrentMP(situation.Unit);
             if (currentMP > 0)
             {

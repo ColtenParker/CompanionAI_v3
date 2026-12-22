@@ -10,18 +10,10 @@ using CompanionAI_v3.Logging;
 
 namespace CompanionAI_v3.Diagnostics
 {
-    /// <summary>
-    /// ★ v3.48.0: Tactical Narrator — 턴 시작 시 동료 대사 생성 + 표시
-    /// TurnOrchestrator에서 초기 TurnPlan 생성 직후 1회 호출
-    /// IsEnabled=false면 모든 메서드 즉시 반환 (오버헤드 0)
-    /// </summary>
     public static class TacticalNarrator
     {
         public static bool IsEnabled => ModSettings.Instance?.EnableDecisionOverlay ?? false;
 
-        /// <summary>
-        /// 7가지 전술 대사 카테고리
-        /// </summary>
         public enum SpeechCategory
         {
             Emergency,
@@ -33,9 +25,6 @@ namespace CompanionAI_v3.Diagnostics
             EndTurn
         }
 
-        /// <summary>
-        /// Plan 생성 직후 호출 — 카테고리 결정 → 대사 조합 → UI 표시
-        /// </summary>
         public static void Narrate(BaseUnitEntity unit, TurnPlan plan, Situation situation, TurnStrategy strategy)
         {
             if (!IsEnabled) return;
@@ -43,24 +32,18 @@ namespace CompanionAI_v3.Diagnostics
 
             try
             {
-                // 1. 카테고리 결정
                 var category = DetermineCategory(plan, situation, strategy);
 
-                // 2. 동료 식별
                 var companionId = CompanionDialogue.IdentifyCompanion(unit);
                 string companionKey = companionId.ToString();
 
-                // 3. 대사 조합 (2~3줄)
                 var lines = TacticalDialogueDB.GetLines(category, companionKey, situation);
                 if (lines == null || lines.Length == 0) return;
 
-                // 4. 이름 색상
                 Color nameColor = GetCompanionColor(companionId);
 
-                // 5. UI 표시
                 TacticalOverlayUI.Show(unit.CharacterName, lines, nameColor, 5f);
 
-                // 6. CombatReport 기록
                 string summary = string.Join(" | ", lines);
                 CombatReportCollector.Instance.LogPhase(
                     $"[Narrator] {unit.CharacterName} ({category}): {summary}");
@@ -73,13 +56,11 @@ namespace CompanionAI_v3.Diagnostics
             }
         }
 
-        /// <summary>턴 종료 시 오버레이 숨김</summary>
         public static void OnTurnEnd()
         {
             TacticalOverlayUI.Hide();
         }
 
-        /// <summary>전투 종료 시 정리</summary>
         public static void OnCombatEnd()
         {
             TacticalOverlayUI.Hide();
@@ -87,14 +68,12 @@ namespace CompanionAI_v3.Diagnostics
         }
 
         /// <summary>
-        /// TurnPlan + Situation + Strategy → 7개 카테고리 중 1개 선택
         /// Priority order: Emergency > Retreat > KillTarget > AoE > Support > Attack > EndTurn
         /// </summary>
         private static SpeechCategory DetermineCategory(TurnPlan plan, Situation situation, TurnStrategy strategy)
         {
             var priority = plan.Priority;
 
-            // Emergency: HP 위험
             if (priority == TurnPriority.Emergency || priority == TurnPriority.Critical)
                 return SpeechCategory.Emergency;
 
@@ -102,11 +81,9 @@ namespace CompanionAI_v3.Diagnostics
             if (priority == TurnPriority.Retreat)
                 return SpeechCategory.Retreat;
 
-            // KillTarget: 처치 가능 타겟
             if (situation.CanKillBestTarget)
                 return SpeechCategory.KillTarget;
 
-            // AoE: 전략 시퀀스가 AoE 계열
             if (strategy != null)
             {
                 var seqType = strategy.Sequence;
@@ -117,11 +94,8 @@ namespace CompanionAI_v3.Diagnostics
                     return SpeechCategory.AoE;
             }
 
-            // Support: 지원/버프 우선
             if (priority == TurnPriority.Support || priority == TurnPriority.BuffedAttack)
             {
-                // BuffedAttack은 자기 버프 → 공격이므로 Attack으로 분류할 수도 있지만,
-                // 힐이 포함되어 있으면 Support
                 if (plan.AllActions != null)
                 {
                     foreach (var action in plan.AllActions)
@@ -130,13 +104,11 @@ namespace CompanionAI_v3.Diagnostics
                             return SpeechCategory.Support;
                     }
                 }
-                // 순수 버프+공격이면 Attack
                 if (priority == TurnPriority.BuffedAttack)
                     return SpeechCategory.Attack;
                 return SpeechCategory.Support;
             }
 
-            // Attack: 직접 공격/이동 공격
             if (priority == TurnPriority.DirectAttack || priority == TurnPriority.MoveAndAttack ||
                 priority == TurnPriority.Reload)
                 return SpeechCategory.Attack;
@@ -145,11 +117,9 @@ namespace CompanionAI_v3.Diagnostics
             if (priority == TurnPriority.EndTurn)
                 return SpeechCategory.EndTurn;
 
-            // 기본값: Attack
             return SpeechCategory.Attack;
         }
 
-        /// <summary>CompanionId → Unity Color 변환</summary>
         private static Color GetCompanionColor(CompanionDialogue.CompanionId id)
         {
             switch (id)

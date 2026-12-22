@@ -9,10 +9,6 @@ using CompanionAI_v3.Logging;
 
 namespace CompanionAI_v3.Diagnostics
 {
-    /// <summary>
-    /// ★ v3.48.0: Tactical Narrator 대사 데이터베이스
-    /// JSON 파일 로드 + 3-Layer 대사 선택 (no-repeat) + placeholder 치환
-    /// </summary>
     public static class TacticalDialogueDB
     {
         #region Data Structure
@@ -32,7 +28,6 @@ namespace CompanionAI_v3.Diagnostics
 
         #region No-Repeat History
 
-        // 최근 사용 인덱스 추적 (반복 방지)
         private static readonly Dictionary<string, int> _lastUsedIndex = new Dictionary<string, int>();
         private static readonly System.Random _rng = new System.Random();
 
@@ -40,14 +35,12 @@ namespace CompanionAI_v3.Diagnostics
 
         #region Loading
 
-        /// <summary>언어 변경 시 재로드 (modPath 캐시 사용)</summary>
         public static void ReloadFromJson()
         {
             if (!string.IsNullOrEmpty(_modPath))
                 LoadFromJson(_modPath);
         }
 
-        /// <summary>JSON 파일에서 대사 데이터 로드</summary>
         public static void LoadFromJson(string modPath)
         {
             _modPath = modPath;
@@ -57,14 +50,12 @@ namespace CompanionAI_v3.Diagnostics
             _personality.Clear();
 
             var lang = ModSettings.Instance?.UILanguage ?? Language.English;
-            string langCode = lang == Language.Korean ? "ko" :
-                              lang == Language.Japanese ? "ja" :
+            string langCode = lang == Language.Japanese ? "ja" :
                               lang == Language.Russian ? "ru" :
                               lang == Language.Chinese ? "zh" : "en";
 
             string filePath = Path.Combine(modPath, "Dialogue", $"tactical_{langCode}.json");
 
-            // 해당 언어 파일 없으면 영어 폴백
             if (!File.Exists(filePath))
             {
                 filePath = Path.Combine(modPath, "Dialogue", "tactical_en.json");
@@ -132,10 +123,6 @@ namespace CompanionAI_v3.Diagnostics
 
         #region Line Selection
 
-        /// <summary>
-        /// 카테고리 + 동료에 맞는 2~3줄 대사 조합
-        /// 조합 패턴: [Situation + Plan + Personality], [Situation + Personality], [Plan + Personality]
-        /// </summary>
         public static string[] GetLines(TacticalNarrator.SpeechCategory category, string companionKey, Situation situation)
         {
             if (!_isLoaded) LoadHardcodedFallback();
@@ -147,30 +134,27 @@ namespace CompanionAI_v3.Diagnostics
             string persLine = PickRandom("pers_" + companionKey + "_" + catKey,
                 GetPersonalityArray(companionKey, catKey));
 
-            // placeholder 치환
             sitLine = ReplacePlaceholders(sitLine, situation);
             planLine = ReplacePlaceholders(planLine, situation);
             persLine = ReplacePlaceholders(persLine, situation);
 
-            // 조합 패턴 랜덤 (다양성)
             int pattern = _rng.Next(3);
             switch (pattern)
             {
-                case 0: // 3줄: Situation + Plan + Personality
+                case 0:
                     if (!string.IsNullOrEmpty(sitLine) && !string.IsNullOrEmpty(planLine) && !string.IsNullOrEmpty(persLine))
                         return new[] { sitLine, planLine, persLine };
                     break;
-                case 1: // 2줄: Situation + Personality
+                case 1:
                     if (!string.IsNullOrEmpty(sitLine) && !string.IsNullOrEmpty(persLine))
                         return new[] { sitLine, persLine };
                     break;
-                case 2: // 2줄: Plan + Personality
+                case 2:
                     if (!string.IsNullOrEmpty(planLine) && !string.IsNullOrEmpty(persLine))
                         return new[] { planLine, persLine };
                     break;
             }
 
-            // 폴백: 있는 것들 모아서
             var result = new List<string>(3);
             if (!string.IsNullOrEmpty(sitLine)) result.Add(sitLine);
             if (!string.IsNullOrEmpty(planLine)) result.Add(planLine);
@@ -179,7 +163,6 @@ namespace CompanionAI_v3.Diagnostics
             return result.Count > 0 ? result.ToArray() : null;
         }
 
-        /// <summary>no-repeat 랜덤 선택</summary>
         private static string PickRandom(string historyKey, string[] options)
         {
             if (options == null || options.Length == 0) return null;
@@ -200,7 +183,6 @@ namespace CompanionAI_v3.Diagnostics
             return options[idx];
         }
 
-        /// <summary>반복 히스토리 초기화 (전투 종료 시)</summary>
         public static void ResetHistory()
         {
             _lastUsedIndex.Clear();
@@ -214,33 +196,28 @@ namespace CompanionAI_v3.Diagnostics
         {
             if (string.IsNullOrEmpty(text) || situation == null) return text;
 
-            // {target} — 최적 타겟 이름
             if (text.Contains("{target}"))
             {
                 string targetName = situation.BestTarget?.CharacterName ?? "???";
                 text = text.Replace("{target}", targetName);
             }
 
-            // {enemyCount} — 적 수
             if (text.Contains("{enemyCount}"))
             {
                 text = text.Replace("{enemyCount}", situation.Enemies.Count.ToString());
             }
 
-            // {hp} — 본인 HP%
             if (text.Contains("{hp}"))
             {
                 text = text.Replace("{hp}", $"{situation.HPPercent:F0}");
             }
 
-            // {ally} — HP가 가장 낮은 아군
             if (text.Contains("{ally}"))
             {
                 string allyName = FindLowestHPAlly(situation);
                 text = text.Replace("{ally}", allyName);
             }
 
-            // {hittable} — 공격 가능 적 수
             if (text.Contains("{hittable}"))
             {
                 text = text.Replace("{hittable}", situation.HittableEnemies.Count.ToString());
@@ -286,7 +263,6 @@ namespace CompanionAI_v3.Diagnostics
                     return arr;
             }
 
-            // Unknown 폴백
             if (companionKey != "Unknown" && _personality.TryGetValue("Unknown", out var unknownDict))
             {
                 if (unknownDict.TryGetValue(catKey, out var arr))
@@ -300,7 +276,6 @@ namespace CompanionAI_v3.Diagnostics
 
         #region Hardcoded Fallback
 
-        /// <summary>JSON 파일 없을 때 최소 영어 기본 대사</summary>
         private static void LoadHardcodedFallback()
         {
             _situation = new Dictionary<string, string[]>

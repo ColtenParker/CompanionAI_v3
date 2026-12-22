@@ -1,5 +1,5 @@
 // MachineSpirit/Knowledge/HybridSearch.cs
-// ★ v3.70.0: Reciprocal Rank Fusion combining BM25 + Vector search
+// Reciprocal Rank Fusion combining BM25 + Vector search
 using System.Collections.Generic;
 using System.Linq;
 

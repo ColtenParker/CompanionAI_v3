@@ -1,6 +1,4 @@
 // Planning/LLM/LLMScorerCache.cs
-// ★ v3.82.0: Semantic caching — 동일한 전술 상황(해시)에서 LLM 호출 재사용.
-// ComputeHash()가 전투 상태를 이산 버킷으로 양자화하여 유사 상황 그룹핑.
 using System.Collections.Generic;
 using CompanionAI_v3.Analysis;
 using CompanionAI_v3.Settings;
@@ -8,40 +6,20 @@ using CompanionAI_v3.GameInterface;
 
 namespace CompanionAI_v3.Planning.LLM
 {
-    /// <summary>
-    /// ★ v3.82.0: LLM Scorer 결과를 전술 상황 해시로 캐싱.
-    /// 동일한 전술 상황(역할, HP 구간, 적 수, 타겟 수, 아군 위기, 재장전 등)이면
-    /// 이전 LLM 응답을 재사용하여 HTTP 호출 절약.
-    /// </summary>
     public static class LLMScorerCache
     {
         private static readonly Dictionary<long, ScorerWeights> _cache = new Dictionary<long, ScorerWeights>();
 
-        /// <summary>캐시 히트 횟수 (디버그/모니터링)</summary>
         public static int HitCount { get; private set; }
 
-        /// <summary>캐시 미스 횟수 (디버그/모니터링)</summary>
         public static int MissCount { get; private set; }
 
-        /// <summary>현재 캐시 엔트리 수</summary>
         public static int CacheSize => _cache.Count;
 
-        /// <summary>최대 캐시 엔트리 수 — 초과 시 전체 클리어</summary>
         private const int MAX_CACHE_SIZE = 100;
 
         /// <summary>
-        /// 전투 상황을 이산 해시로 변환.
-        /// 동일한 전술 상황(역할, HP 구간, 적 수 등)이면 동일 해시.
         ///
-        /// 해시 구성 (총 ~30비트, long에 여유):
-        /// - role:            3비트 (0-7, AIRole enum)
-        /// - HP bracket:      4비트 (0-10, 10% 단위)
-        /// - enemy count:     4비트 (0-15, 15+는 15로 클램프)
-        /// - hittable count:  4비트 (0-15)
-        /// - enemy HP sum:    4비트 (0-15, 전체 적 HP% 합계를 100% 단위)
-        /// - ally critical:   1비트 (아군 중 HP &lt; 30% 존재 여부)
-        /// - needs reload:    1비트
-        /// - nearest enemy:   3비트 (0-7, 거리를 5타일 단위 버킷)
         /// </summary>
         public static long ComputeHash(Situation situation, AIRole role)
         {
@@ -74,7 +52,6 @@ namespace CompanionAI_v3.Planning.LLM
             shift += 4;
 
             // 5. Enemy HP sum bracket (4 bits: 0-15)
-            // 적 전체 HP%의 합을 100% 단위로 양자화
             float enemyHpSum = 0f;
             if (situation.Enemies != null)
             {
@@ -89,7 +66,7 @@ namespace CompanionAI_v3.Planning.LLM
                     }
                 }
             }
-            int enemyHpBracket = (int)enemyHpSum; // 각 적 1.0이 100%, 합산 후 정수화
+            int enemyHpBracket = (int)enemyHpSum;
             if (enemyHpBracket > 15) enemyHpBracket = 15;
             hash |= ((long)enemyHpBracket & 0xF) << shift;
             shift += 4;
@@ -129,9 +106,6 @@ namespace CompanionAI_v3.Planning.LLM
             return hash;
         }
 
-        /// <summary>
-        /// 캐시에서 가중치 조회. 히트/미스 카운터 자동 업데이트.
-        /// </summary>
         public static bool TryGet(long hash, out ScorerWeights weights)
         {
             if (_cache.TryGetValue(hash, out weights))
@@ -144,9 +118,6 @@ namespace CompanionAI_v3.Planning.LLM
             return false;
         }
 
-        /// <summary>
-        /// 가중치를 캐시에 저장. MAX_CACHE_SIZE 초과 시 전체 클리어.
-        /// </summary>
         public static void Store(long hash, ScorerWeights weights)
         {
             if (weights == null) return;
@@ -154,7 +125,6 @@ namespace CompanionAI_v3.Planning.LLM
             _cache[hash] = weights;
         }
 
-        /// <summary>전체 캐시 클리어 (전투 시작/종료 시)</summary>
         public static void Clear()
         {
             _cache.Clear();

@@ -31,13 +31,13 @@ namespace CompanionAI_v3.MachineSpirit
         RoundStart,
         VisionObservation,
         AreaTransition,
-        PlayerChoice,    // ★ v3.68.0: Player dialogue answer selection
-        SoulMarkShift,   // ★ v3.68.0: Conviction/alignment change
-        QuestUpdate,     // ★ v3.68.0: Quest started/completed/failed
-        WarpTravel,      // ★ v3.68.0: Warp travel events
-        LevelUp,         // ★ v3.68.0: Character level up
-        DialogueStart,   // ★ v3.70.0: Dialogue scene started
-        DialogueEnd      // ★ v3.70.0: Dialogue scene ended
+        PlayerChoice,    // Player dialogue answer selection
+        SoulMarkShift,   // Conviction/alignment change
+        QuestUpdate,     // Quest started/completed/failed
+        WarpTravel,      // Warp travel events
+        LevelUp,         // Character level up
+        DialogueStart,   // Dialogue scene started
+        DialogueEnd      // Dialogue scene ended
     }
 
     public struct GameEvent
@@ -88,20 +88,20 @@ namespace CompanionAI_v3.MachineSpirit
     }
 
     /// <summary>
-    /// ★ MachineSpirit: Collects game events (barks, combat start/end, unit death)
+    /// MachineSpirit: Collects game events (barks, combat start/end, unit death)
     /// into a ring buffer for LLM context.
     /// </summary>
     public static class GameEventCollector
     {
-        private const int MAX_EVENTS = 128; // ★ v3.68.0: expanded from 50
+        private const int MAX_EVENTS = 128; // expanded from 50
         private static readonly List<GameEvent> _events = new List<GameEvent>(MAX_EVENTS + 5);
 
-        // ★ v3.68.0: Separate dialogue buffer — keeps full NPC conversation context
+        // Separate dialogue buffer — keeps full NPC conversation context
         private const int MAX_DIALOGUE = 30;
         private static readonly List<GameEvent> _dialogueBuffer = new List<GameEvent>(MAX_DIALOGUE + 5);
         public static IReadOnlyList<GameEvent> DialogueBuffer => _dialogueBuffer;
 
-        // ★ v3.64.0: Kill tracker per combat encounter
+        // Kill tracker per combat encounter
         private static readonly Dictionary<string, int> _killCounts = new Dictionary<string, int>();
         public static IReadOnlyDictionary<string, int> KillCounts => _killCounts;
 
@@ -122,21 +122,21 @@ namespace CompanionAI_v3.MachineSpirit
                 Timestamp = Time.time
             });
 
-            // ★ v3.52.0: Notify MachineSpirit of major events for spontaneous speech
+            // Notify MachineSpirit of major events for spontaneous speech
             if (type == GameEventType.CombatStart ||
                 type == GameEventType.CombatEnd ||
                 type == GameEventType.UnitDeath)
             {
                 MachineSpirit.OnMajorEvent(_events[_events.Count - 1]);
             }
-            // ★ v3.70.0: Dialogue lines only go to buffer (smart timing triggers LLM at scene start/end)
+            // Dialogue lines only go to buffer (smart timing triggers LLM at scene start/end)
             else if (type == GameEventType.Dialogue)
             {
                 if (_dialogueBuffer.Count >= MAX_DIALOGUE)
                     _dialogueBuffer.RemoveAt(0);
                 _dialogueBuffer.Add(_events[_events.Count - 1]);
             }
-            // ★ v3.66.0: Area transition triggers Machine Spirit scan
+            // Area transition triggers Machine Spirit scan
             else if (type == GameEventType.AreaTransition)
             {
                 MachineSpirit.OnAreaTransition(_events[_events.Count - 1]);
@@ -150,7 +150,7 @@ namespace CompanionAI_v3.MachineSpirit
 
         public static void Clear() => _events.Clear();
 
-        // ★ v3.72.0: Targeted clear methods for save/load context pollution prevention
+        // Targeted clear methods for save/load context pollution prevention
         public static void ClearDialogueBuffer() => _dialogueBuffer.Clear();
         public static void ClearEvents() { _events.Clear(); _killCounts.Clear(); }
 
@@ -184,12 +184,12 @@ namespace CompanionAI_v3.MachineSpirit
             IHealingHandler,
             IRoundStartHandler,
             IAreaHandler,
-            ISelectAnswerHandler,       // ★ v3.68.0
-            ISoulMarkShiftHandler,      // ★ v3.68.0
-            IQuestHandler,              // ★ v3.68.0
-            ILevelUpInitiateUIHandler,  // ★ v3.68.0
-            IDialogStartHandler,        // ★ v3.70.0
-            IDialogFinishHandler        // ★ v3.70.0
+            ISelectAnswerHandler,
+            ISoulMarkShiftHandler,
+            IQuestHandler,
+            ILevelUpInitiateUIHandler,
+            IDialogStartHandler,
+            IDialogFinishHandler
         {
             public void HandleUnitDeath(AbstractUnitEntity unit)
             {
@@ -199,7 +199,7 @@ namespace CompanionAI_v3.MachineSpirit
                 string desc = isEnemy ? $"{name} was destroyed" : $"{name} has fallen";
                 AddEvent(GameEventType.UnitDeath, null, desc);
 
-                // ★ v3.64.0: Track kills by party members
+                // Track kills by party members
                 if (isEnemy)
                 {
                     for (int i = _events.Count - 1; i >= Math.Max(0, _events.Count - 10); i--)
@@ -224,7 +224,7 @@ namespace CompanionAI_v3.MachineSpirit
                 if (isTurnBased)
                 {
                     _combatRound = 0;
-                    _killCounts.Clear();  // ★ v3.64.0
+                    _killCounts.Clear();
                     AddEvent(GameEventType.CombatStart, null, "Combat initiated");
                 }
                 else
@@ -253,14 +253,14 @@ namespace CompanionAI_v3.MachineSpirit
                     if (text.Length > 200)
                         text = text.Substring(0, 200) + "...";
 
-                    // ★ v3.70.0: Only log + buffer, don't trigger LLM reaction (smart timing handles this)
+                    // Only log + buffer, don't trigger LLM reaction (smart timing handles this)
                     AddEvent(GameEventType.Dialogue, speaker, text);
                     // Removed: MachineSpirit.OnDialogueEvent() — reactions now happen at scene start/end only
                 }
                 catch { /* safe fallback */ }
             }
 
-            // ★ v3.58.0: Combat detail events for Machine Spirit context
+            // Combat detail events for Machine Spirit context
 
             public void HandleDamageDealt(RuleDealDamage dealDamage)
             {
@@ -337,7 +337,7 @@ namespace CompanionAI_v3.MachineSpirit
                 AddEvent(GameEventType.RoundStart, null, $"Combat round {_combatRound}");
             }
 
-            // ★ v3.66.0: IAreaHandler — detect area transitions
+            // IAreaHandler — detect area transitions
             public void OnAreaBeginUnloading() { }
 
             public void OnAreaDidLoad()
@@ -353,14 +353,14 @@ namespace CompanionAI_v3.MachineSpirit
                     if (areaName == _lastAreaName) return;
                     _lastAreaName = areaName;
 
-                    _dialogueBuffer.Clear(); // ★ v3.68.0: Reset dialogue context on area change
+                    _dialogueBuffer.Clear(); // Reset dialogue context on area change
                     AddEvent(GameEventType.AreaTransition, null, $"Entered {areaName}");
                 }
                 catch { /* safe fallback */ }
             }
 
-            // ★ v3.68.0: Player dialogue choice
-            // ★ v3.72.0: Filter out "continue" / navigation answers (not real choices)
+            // Player dialogue choice
+            // Filter out "continue" / navigation answers (not real choices)
             public void HandleSelectAnswer(BlueprintAnswer answer)
             {
                 if (!MachineSpirit.IsActive) return;
@@ -369,7 +369,7 @@ namespace CompanionAI_v3.MachineSpirit
                     string text = answer?.DisplayText;
                     if (string.IsNullOrEmpty(text)) return;
 
-                    // ★ v3.72.0: Filter out navigation/continue buttons — not meaningful choices
+                    // Filter out navigation/continue buttons — not meaningful choices
                     string trimmed = text.Trim();
                     if (trimmed.Length < 3) return;  // Too short to be meaningful
                     if (trimmed.StartsWith("[") && trimmed.EndsWith("]")) return;  // [Continue], [Leave], etc.
@@ -394,7 +394,7 @@ namespace CompanionAI_v3.MachineSpirit
                 catch { }
             }
 
-            // ★ v3.68.0: Soul mark / conviction shift
+            // Soul mark / conviction shift
             public void HandleSoulMarkShift(ISoulMarkShiftProvider provider)
             {
                 if (!MachineSpirit.IsActive) return;
@@ -412,7 +412,7 @@ namespace CompanionAI_v3.MachineSpirit
                 catch { }
             }
 
-            // ★ v3.68.0: Quest lifecycle
+            // Quest lifecycle
             public void HandleQuestStarted(Quest quest)
             {
                 if (!MachineSpirit.IsActive) return;
@@ -461,8 +461,7 @@ namespace CompanionAI_v3.MachineSpirit
                 catch { }
             }
 
-            // ★ v3.68.0: Level up detection (ILevelUpInitiateUIHandler — global subscriber)
-            // ★ v3.99.0: LevelUpState는 [Obsolete]지만 인터페이스 시그니처이므로 유지 필요. 경고 억제.
+            // Level up detection (ILevelUpInitiateUIHandler — global subscriber)
 #pragma warning disable 0612
             public void HandleLevelUpStart(BaseUnitEntity unit, Action onCommit = null, Action onStop = null, LevelUpState.CharBuildMode mode = LevelUpState.CharBuildMode.LevelUp)
             {
@@ -478,7 +477,7 @@ namespace CompanionAI_v3.MachineSpirit
             }
 #pragma warning restore 0612
 
-            // ★ v3.70.0: Dialogue scene start/end — smart timing for LLM reactions
+            // Dialogue scene start/end — smart timing for LLM reactions
             public void HandleDialogStarted(BlueprintDialog dialog)
             {
                 if (!MachineSpirit.IsActive) return;
@@ -514,7 +513,7 @@ namespace CompanionAI_v3.MachineSpirit
         public static void Prefix(Entity entity, string text)
         {
             if (string.IsNullOrEmpty(text)) return;
-            // ★ v3.52.0: Gate bark collection on MachineSpirit being active
+            // Gate bark collection on MachineSpirit being active
             if (!MachineSpirit.IsActive) return;
 
             string speaker = "Unknown";

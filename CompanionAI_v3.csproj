@@ -28,6 +28,18 @@
       <HintPath>$(ManagedPath)\UnityEngine.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="Kingmaker.Blueprints.Base">
+      <HintPath>$(ManagedPath)\Kingmaker.Blueprints.Base.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Kingmaker.ElementsSystem.Interfaces">
+      <HintPath>$(ManagedPath)\Kingmaker.ElementsSystem.Interfaces.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Utility.DotNetExtensions">
+      <HintPath>$(ManagedPath)\Utility.DotNetExtensions.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>$(ManagedPath)\UnityEngine.CoreModule.dll</HintPath>
       <Private>False</Private>
@@ -112,6 +124,11 @@
 
     <!-- Json -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <!-- Enemy briefings, embedded so the release zip stays dll + Info.json -->
+  <ItemGroup>
+    <EmbeddedResource Include="Data\EnemyBriefings.json" LogicalName="CompanionAI_v3.EnemyBriefings.json" />
   </ItemGroup>
 
   <!-- Info.json 자동 복사 -->

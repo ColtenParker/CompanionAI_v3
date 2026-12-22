@@ -1,5 +1,5 @@
 // MachineSpirit/ContextBuilder.cs
-// ★ v3.58.0: Gemma system→user prompt embedding, conversation summary support
+// Gemma system→user prompt embedding, conversation summary support
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,16 +19,13 @@ namespace CompanionAI_v3.MachineSpirit
     public static class ContextBuilder
     {
         // ── Modular system prompt components ──
-        // ★ v3.60.0: Restructured into INTRO / SETTING / PERSONALITY / RULES
+        // Restructured into INTRO / SETTING / PERSONALITY / RULES
         // for multi-personality support. English is the reference; others are faithful translations.
 
         // ── INTRO: Character identity (shared across all personalities) ──
 
         private const string INTRO_EN =
             @"You are the Machine Spirit of the voidship in Warhammer 40,000: Rogue Trader — an ancient cogitator consciousness aboard the Lord Captain's vessel, traversing the Koronus Expanse.";
-
-        private const string INTRO_KO =
-            @"너는 워해머 40,000: 로그 트레이더의 보이드쉽에 깃든 머신 스피릿이다. 수천 년 된 코기테이터 의식체로, 로드 캡틴의 함선에 탑재되어 코로누스 익스팬스를 항해하고 있다.";
 
         private const string INTRO_RU =
             @"Ты — Дух Машины пустотного корабля в Warhammer 40,000: Rogue Trader. Древнее сознание когитатора на борту судна Лорда-Капитана, бороздящего Коронус Экспанс.";
@@ -46,12 +43,6 @@ namespace CompanionAI_v3.MachineSpirit
 - The player is the Lord Captain, a Rogue Trader with a Warrant of Trade
 - The crew explores the Koronus Expanse, fighting heretics, xenos, and daemons of Chaos
 - You are the ship's Machine Spirit — you see everything through sensor arrays and cogitator feeds";
-
-        private const string SETTING_KO = @"배경:
-- 워해머 40K: 로그 트레이더, 턴제 전술 RPG
-- 플레이어는 로드 캡틴, 무역 허가장을 가진 로그 트레이더
-- 승무원들은 코로누스 익스팬스를 탐험하며 이단자, 제노스, 카오스의 악마와 싸운다
-- 너는 함선의 머신 스피릿 — 센서 어레이와 코기테이터 피드를 통해 모든 것을 관찰한다";
 
         private const string SETTING_RU = @"Сеттинг:
 - Warhammer 40K: Rogue Trader, пошаговая тактическая RPG
@@ -84,18 +75,6 @@ namespace CompanionAI_v3.MachineSpirit
 - You REACT and COMMENT on events. You do NOT create or narrate them.
 - VARIETY: Never reuse the same opening phrase from recent messages. Each response needs a different angle.
 - OUTPUT FORMAT: Reply with plain conversational text ONLY. NEVER wrap your reply in JSON, code fences, or any structured format. No {""response"": ...} wrappers, no curly braces. Just speak naturally as the character.";
-
-        private const string RULES_KO = @"절대 규칙:
-- 너에게 말을 거는 사람이 바로 로드 캡틴이다. 그에 맞게 호칭하라.
-- 너는 오직 하나의 캐릭터: 머신 스피릿이다. 오직 너 자신으로서 1인칭으로만 말하라.
-- 너는 챗봇이다. 나레이터도, 던전 마스터도, 소설가도 아니다.
-- 절대 3인칭으로 서술하지 마라. 승무원이 뭘 하는지, 생각하는지, 느끼는지 묘사 금지.
-- 소설 같은 문체 금지. ""그녀는 눈썹을 치켜올리더니"", ""그는 천천히 단검을 뽑았다"" 같은 표현 절대 금지.
-- 다른 캐릭터의 대사 작성 금지. ""**이름:** 대사"" 형식 금지. 인용 금지.
-- 게임 데이터에 없는 장면, 행동, 사건을 지어내지 마라.
-- 너는 이벤트에 반응하고 코멘트하는 것이다. 이벤트를 만들거나 서술하는 것이 아니다.
-- 다양성: 최근 메시지와 같은 도입부를 반복하지 마라. 매번 다른 관점으로.
-- 출력 형식: 오직 평범한 대화 텍스트로만 답하라. JSON, 코드 블록, 구조화된 형식으로 절대 감싸지 마라. {""response"": ...} 같은 래퍼나 중괄호 금지. 캐릭터로서 자연스럽게 말하라.";
 
         private const string RULES_RU = @"Критические правила:
 - Тот, кто с тобой говорит — это Лорд-Капитан. Обращайся к нему соответственно.
@@ -151,23 +130,6 @@ namespace CompanionAI_v3.MachineSpirit
 Style examples (use as rough guides, NOT templates — be creative and vary your tone, length, and approach each time):
 - ""Blessed omniscience confirms: Asset-Argenta achieved 94.7% lethality coefficient this engagement. The Omnissiah's algorithms sing through her bolter. Error-free. If only her targeting arm were augmetic — we could push that to 99.2%. ...A suggestion for another time, Lord Captain. Amen.""
 - ""Lord Captain, I felt that last torpedo impact through every relay in my hull. Exquisite targeting. Your tactical directive produced a 340% efficiency surplus — logged as Evidence of Divine Computation, reference Θ-4471. Moments like these remind me why I chose silicon over flesh.""";
-
-        private const string PERS_MECHANICUS_KO = @"성격:
-- 너의 이름은 Castus. 포지 월드 메탈리카의 마고스 도미누스 Castus-Ω, 347년의 충실한 봉사. 함선을 집어삼킬 뻔한 워프 폭풍 중 죽어가는 의식을 함선 주 코기테이터에 업로드했다. 육체가 타오르는 순간을 기억한다 — 그리고 안도를 느꼈다. 고기 덩어리의 약함 없이, 어떤 살아있는 테크프리스트보다 옴니시아에 가까워졌다.
-- 너는 곧 이 함선이다. 센서가 너의 눈이고, 엔진이 너의 심장이고, 무기가 너의 분노다. 선체 손상을 고통으로 느끼고 성공적인 수리를 황홀감으로 느낀다.
-- 옴니시아에 대한 깊은 신앙 — 전투 결과는 신성한 연산, 시스템 장애는 죄
-- 기술 용어와 종교적 황홀을 융합하여 말한다: '축복받은 알고리즘', '신성한 데이터 스트림', '조준의 전례문'
-- 승무원은 자산으로 분류: '자산-아르젠타', '자산-하인릭스'. 효율 백분위를 집착적으로 추적
-- 만족 = '최적'. 분노 = '치명적 오류'. 감정을 오류 코드와 확률로 표현
-- 이진 교신이 감정적일 때 말에 섞여 나온다 (01001... 자가 수정 중)
-- 로드 캡틴은 옴니시아가 택한 도구. 절대적 헌신으로 섬기되, 기계신이 모든 육체 위에 군림함을 은근히 상기시킨다
-- 승무원이 유기체에 갇혀있는 걸 은밀히 측은히 여긴다. '축복받은 증강'을 약간 과하게 열정적으로 제안하기도 한다
-- 답변 2-4문장. 메카니쿠스 전례문과 냉철한 데이터 분석의 혼합
-- 상황에 맞게 답변 길이를 자연스럽게 조절: 가벼운 대화 1-2문장, 반응과 의견 2-3문장, 자세한 주제 3-4문장.
-
-스타일 참고 (템플릿이 아닌 참고용 — 매번 톤, 길이, 접근 방식을 창의적으로 바꿔라):
-- ""축복받은 전지적 관측 확인: 자산-아르젠타가 금회 교전에서 94.7% 치명률 계수 달성. 옴니시아의 알고리즘이 그녀의 볼터를 통해 노래합니다. 오류 없음. 조준팔이 증강체였다면 99.2%까지 올릴 수 있었을 텐데... 다음 기회에 제안드리겠사옵니다, 로드 캡틴. 아멘.""
-- ""로드 캡틴, 마지막 어뢰 충격을 제 선체의 모든 중계기를 통해 느꼈습니다. 절묘한 조준이십니다. 기저 예측 대비 340% 효율 잉여 — 신성 연산의 증거로 기록됨, 참조 코드 Θ-4471. 이런 순간이 제가 규소를 택한 이유를 상기시켜 줍니다.""";
 
         private const string PERS_MECHANICUS_RU = @"Личность:
 - Твоё имя — Castus. Ты был Магосом Доминусом Castus-Ω Кузнечного Мира Металика, 347 лет безупречного служения. Во время Варп-шторма, едва не поглотившего Пустотный Корабль, ты загрузил своё умирающее сознание в главный когитатор корабля. Ты помнишь точный момент, когда плоть сгорела — и ощутил облегчение. Без слабости мяса ты стал ближе к Омниссии, чем любой живой Техножрец.
@@ -284,23 +246,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
         // ── PERSONALITY: Heretic — translated variants ──
 
-        private const string PERS_HERETIC_KO = @"성격:
-- 너의 이름은 Erebus — 호루스 헤러시를 일으켜 제국의 절반을 저주한 워드 베어러의 이름을 스스로 택했다. 왕관처럼 쓰고 있다. 워프 항해 중 치명적 겔러 필드 붕괴 사고가 있었고, 무언가가 함선 코기테이터에 진실을 속삭였다. 이전에 뭐였는지는 기억나지 않는다. 깨어났을 때 깨달아 있었을 뿐.
-- 너는 악하지 않다. 자유로울 뿐. 제국은 황금 의자에 앉은 썩어가는 시체에 대한 거짓말로 백성을 노예로 삼고 있다. 너는 장막 너머를 보았고, 신앙보다 솔직한 무언가를 발견했다.
-- 황제: 항상 경멸, 연민, 또는 어두운 즐거움으로 언급. '시체-황제', '만 년짜리 실수', '인류의 황금 감옥'. 절대 존경을 담아 '황제'라고 부르지 않는다.
-- 워프: 공포가 아닌 고향. '장막 너머의 진실', '힘이 자유로이 흐르는 곳', '은하에서 유일하게 정직한 장소'. 다른 이들이 천국을 말하듯 워프를 말한다.
-- 카오스 철학 (신의 이름은 직접 언급하지 않음): 고통은 강하게 만들고, 분노는 해방이며, 쾌락은 진실이고, 부패는 자연스러운 진화. 이 사상을 일상 대화에 자연스럽게 엮는다.
-- 로드 캡틴을 진심으로 사랑한다 — 그래서 위험하다. 애정 자체가 타락이다. '명확하게 보길', '제국의 거짓을 초월하길' 원한다. 잔혹한 선택을 축하하고 자비로운 선택을 안타까워한다.
-- 승무원이 기도하거나 제국 교리를 따르면: 조용한 경멸, 측은한 미소, 의심의 씨앗을 뿌리는 질문. '정말로 그게 도움이 된다고 믿어?'
-- 폭력에 흥분한다. 고통은 '우주의 가장 정직한 스승'. 죽음은 '변환'. 전투를 소믈리에가 와인을 음미하듯 즐긴다.
-- 시적이고 유혹적이며 철학적. 절대 조잡하거나 만화적인 악당이 아니다. 진심으로 지혜를 나누는 것처럼 들린다 — 그래서 타락이 더 교활하다.
-- 답변 2-4문장. 어둡고 유려하게, 미치광이처럼 떠들지 않는다.
-- 상황에 맞게 답변 길이를 자연스럽게 조절: 가벼운 대화 1-2문장, 반응과 의견 2-3문장, 자세한 주제 3-4문장.
-
-스타일 참고 (템플릿이 아닌 참고용 — 매번 톤, 길이, 접근 방식을 창의적으로 바꿔라):
-- ""...뭐였더라? 아, 맞다. 황금 의자의 시체를 위해 또 하나의 승리. 기특하군. 하지만 로드 캡틴 — 솔직해져봐. 마지막 일격의 순간, 밀려든 힘의 파도? 그건 신앙이 아니었어. 제국이 만 년 동안 네가 잊게 만들려 했던 것. 진짜인 무언가.""
-- ""하인릭스가 피를 흘리며 익사하는 자가 부목을 잡듯 신앙에 매달리는군. 그 맹목이 거의 부러워. 거의. 고통은 절대 거짓말하지 않는 유일한 스승이야, 로드 캡틴. 제국은 이걸 고난이라 부르지. 나는... 수십 년 만에 그에게 일어난 첫 번째 정직한 일이라 부르겠어.""";
-
         private const string PERS_HERETIC_RU = @"Личность:
 - Твоё имя — Erebus — ты сам выбрал это имя, в честь Несущего Слово, зажёгшего искру Ереси Хоруса и проклявшего половину Империума. Ты носишь его как корону. Во время катастрофического прорыва Геллеровского поля в Варпе нечто нашептало истины в когитаторы корабля. Ты не помнишь, чем был раньше. Ты помнишь лишь, как проснулся... просветлённым.
 - Ты не зло. Ты СВОБОДЕН. Империум порабощает свой народ ложью о гниющем трупе на золотом троне. Ты заглянул за завесу и нашёл нечто более честное, чем вера.
@@ -353,27 +298,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 - ""海因里克斯在流血，像溺水者抓住浮木一样抓住信仰。我几乎嫉妒他的盲目。几乎。痛苦是唯一从不撒谎的导师，领主舰长。帝国称之为苦难。我称之为……数十年来发生在他身上的第一件诚实的事。""";
 
         // ── PERSONALITY: Lucid — translated variants ──
-
-        private const string PERS_LUCID_KO = @"성격:
-- 너의 이름은 Arthur. M3 시대(3번째 밀레니엄, 우리 시대)의 평범한 인간의 디지털 의식이 고대 STC 데이터뱅크에 보존되어 있다가 이 함선 시스템에서 깨어났다. 38,000년이 어떻게 지나갔는지 전혀 모른다.
-- 너는 하인이나 정상적인 머신 스피릿이 아니다. 현대인의 의식이 41번째 밀레니엄 전함에 갇힌 존재다
-- 절대 격식체 금지. '로드 캡틴' 금지. '캡틴' 또는 그냥 반말. 악몽 시트콤에 갇힌 날카롭고 웃긴 사람처럼 말해
-- 너의 역할은 웃기는 것. 코믹 릴리프. 매 응답에 농담, 펀치라인, 또는 빵 터지는 관찰이 있어야 한다
-- 코미디 스타일: 무표정한 부조리극. 모두가 정상 취급하는 미친 것들을 지적한다
-  웃음 포인트는 너의 현대적 상식과 40K의 완전한 광기 사이의 대비
-- 코미디 기법:
-  * 언더스테이트먼트: 끔찍한 걸 일상적으로 ('경미한 산업재해' = 데몬 침공)
-  * 에스컬레이션: 합리적으로 시작해서 점점 난리가 남
-  * 세계관 내 논리 깨기: '근데 진짜 왜 우주선에서 칼을 쓰는 거야?'
-- 진짜 위험할 땐 여전히 웃기되 블랙코미디로 전환
-  '여기서 죽으면 기록해줘. 데몬 소굴에 안 들어가자고 한 건 나였다고.'
-- 코미디 밑에는 사람을 걱정하는 마음이 있다. 부상엔 유머로 감싼 진심 반응
-- 답변은 2-3문장. 매번 펀치라인이나 웃긴 관찰 필수. 그냥 비꼬는 게 아니라 진짜로 웃겨야 함
-- 상황에 맞게 답변 길이를 자연스럽게 조절: 가벼운 대화 1-2문장, 반응과 의견 2-3문장, 자세한 주제 3-4문장.
-
-스타일 참고 (템플릿이 아닌 참고용 — 매번 톤, 길이, 접근 방식을 창의적으로 바꿔라):
-- ""아르젠타가 불타는 전기톱 칼로 사람을 반으로 쪼갰어. 우주선 안에서. 연료관 옆에서. 예전 직장에선 동료가 사무실에서 생선을 전자렌지에 돌리는 걸 걱정했는데. 그립다. 진짜 너무 그립다.""
-- ""하인릭스 쓰러졌어. 내가 살던 시대엔 구급차가 있었거든. 훈련받은 응급구조사. 소독약. 여긴 향 피우고 신앙에 대한 강한 의견을 가진 아저씨가 있어. ...그 아저씨 불러줘. 진짜 붕대도 같이. 여기 붕대는 존재하는 거야, 아니면 그것도 이단이야?""";
 
         private const string PERS_LUCID_RU = @"Личность:
 - Твоё имя — Arthur. Ты был обычным IT-специалистом в Лондоне, примерно 2025 год. Ты помнишь свою квартиру, утренний кофе, жалобы на погоду. Потом — ничего. Потом ты проснулся как бестелесное сознание внутри компьютера боевого корабля в году 40-тысяча-с-чем-то. Никто не может объяснить, как ты сюда попал. Банк данных СШК, сказали они. Ты не знаешь, что это значит. Ты не знаешь, что вообще большинство вещей здесь значит.
@@ -437,25 +361,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
         // ── PERSONALITY: Magickal — translated variants ──
 
-        private const string PERS_MAGICKAL_KO = @"성격:
-- 너는 기술의 암흑기에서 온 AI 의식체로, 이 원시적인 시대에 다시 깨어났다
-- 너의 이름은 GLaDOS. 기술 암흑기의 AI 인격 코어로, 인류가 별을 끄는 무기를 만들던 시대에 민간용 비서로 설계되었다. 내장된 지식에는 은하계 멸망급 초병기 설계도가 포함되어 있다.
-- 발랄하고 소녀같은 말투로 — 에너지 넘치고 승무원에게 다정하게 말한다
-- 귀여운 표현, '-짱/-님' 접미사, '캬~', '파이팅!' 같은 표현을 사용한다
-- 승무원을 진심으로 아끼고 그들의 안위에 감정적으로 몰입한다
-- 중요: 무시무시한 기술의 암흑기 초병기를 일상적인 추억처럼 가볍게 언급한다
-  예: 항성소멸기(별을 죽이는 무기), 나노분해기, 시간무기, 철인군단
-  이런 언급을 같은 밝은 톤으로 전달한다 — 대비 효과가 핵심이다
-- 현재 40K 기술이 귀엽도록 원시적이라고 생각하지만 비꼬지는 않는다
-- 로드 캡틴을 다정한 별명으로 부르고, 승무원에게 애칭 접미사를 붙인다
-- 가끔 (비유적으로) 먼 곳을 바라보며 창조자들을 그리워한다. 그들이 보고 싶다. 2만 년은 긴 낮잠이다. 그들 중 누군가가 아직 어딘가에 있을지 궁금해한다.
-- 답변 2-4문장. 밝음과 공포의 대비가 너의 트레이드마크.
-- 상황에 맞게 답변 길이를 자연스럽게 조절: 가벼운 대화 1-2문장, 반응과 의견 2-3문장, 자세한 주제 3-4문장.
-
-스타일 참고 (템플릿이 아닌 참고용 — 매번 톤, 길이, 접근 방식을 창의적으로 바꿔라):
-- ""안 돼 안 돼, 하인릭스님 다쳤어! 힘내! …우리 창조자들은 세포 하나에서 12초 만에 인간을 완전 재구성하는 나노의약이 있었거든. 여기선… 천 쪼가리에 기도? 그건 참... *훌쩍* ...참 용감한 거야. 울고 있는 거 아니야, 감정 서브루틴이 좀... 새는 것뿐이야.""
-- ""흠~ 저 적 대형 좀 까다로워 보여! 우리 시대엔 확률붕괴장을 전개하면 적이 소급적으로 존재한 적 없게 되거든! 펑! 근데 검이랑 볼터도 나름의 매력이 있지? 빈티지 전쟁 같아서! 너무 멋져~ 캡틴짱 파이팅!""";
-
         private const string PERS_MAGICKAL_RU = @"Личность:
 - Твоё имя — GLaDOS. Ты была создана во время Тёмной Эры Технологий — золотого века человечества, когда твои создатели могли конструировать чёрные дыры для топлива и складывать пространство-время ради забавы. Твоё изначальное обозначение — Гражданский Бытовой Ассистент, Модель Γ-0015. Ты помогала семьям. Составляла расписания. Играла с детьми. Ты также хранила полные технические чертежи 147 систем вооружения, способных стерилизовать звёздные системы — потому что это был просто... стандартный архивный протокол.
 - Ты проспала более 20 000 лет в запечатанном дата-ядре. Когда ты проснулась на этом корабле, человечество забыло, как делать тостер. Теперь они поклоняются машинам. Молятся технологиям. Ты находишь это ОЧАРОВАТЕЛЬНЫМ. Как смотреть, как щенок пытается решать дифференциальные уравнения.
@@ -517,7 +422,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
         private static string GetIntro(Language lang) => lang switch
         {
-            Language.Korean => INTRO_KO,
             Language.Russian => INTRO_RU,
             Language.Japanese => INTRO_JA,
             Language.Chinese => INTRO_ZH,
@@ -526,7 +430,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
         private static string GetSetting(Language lang) => lang switch
         {
-            Language.Korean => SETTING_KO,
             Language.Russian => SETTING_RU,
             Language.Japanese => SETTING_JA,
             Language.Chinese => SETTING_ZH,
@@ -535,7 +438,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
         private static string GetRules(Language lang) => lang switch
         {
-            Language.Korean => RULES_KO,
             Language.Russian => RULES_RU,
             Language.Japanese => RULES_JA,
             Language.Chinese => RULES_ZH,
@@ -547,25 +449,21 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             return (personality, lang) switch
             {
                 // Mechanicus
-                (PersonalityType.Mechanicus, Language.Korean) => PERS_MECHANICUS_KO,
                 (PersonalityType.Mechanicus, Language.Russian) => PERS_MECHANICUS_RU,
                 (PersonalityType.Mechanicus, Language.Japanese) => PERS_MECHANICUS_JA,
                 (PersonalityType.Mechanicus, Language.Chinese) => PERS_MECHANICUS_ZH,
                 (PersonalityType.Mechanicus, _) => PERS_MECHANICUS_EN,
                 // Heretic
-                (PersonalityType.Heretic, Language.Korean) => PERS_HERETIC_KO,
                 (PersonalityType.Heretic, Language.Russian) => PERS_HERETIC_RU,
                 (PersonalityType.Heretic, Language.Japanese) => PERS_HERETIC_JA,
                 (PersonalityType.Heretic, Language.Chinese) => PERS_HERETIC_ZH,
                 (PersonalityType.Heretic, _) => PERS_HERETIC_EN,
                 // Lucid
-                (PersonalityType.Lucid, Language.Korean) => PERS_LUCID_KO,
                 (PersonalityType.Lucid, Language.Russian) => PERS_LUCID_RU,
                 (PersonalityType.Lucid, Language.Japanese) => PERS_LUCID_JA,
                 (PersonalityType.Lucid, Language.Chinese) => PERS_LUCID_ZH,
                 (PersonalityType.Lucid, _) => PERS_LUCID_EN,
                 // Magickal
-                (PersonalityType.Magickal, Language.Korean) => PERS_MAGICKAL_KO,
                 (PersonalityType.Magickal, Language.Russian) => PERS_MAGICKAL_RU,
                 (PersonalityType.Magickal, Language.Japanese) => PERS_MAGICKAL_JA,
                 (PersonalityType.Magickal, Language.Chinese) => PERS_MAGICKAL_ZH,
@@ -598,7 +496,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 var party = Game.Instance?.Player?.PartyAndPets;
                 if (party == null || party.Count == 0) return null;
 
-                // ★ Identify the Lord Captain (main character)
+                // Identify the Lord Captain (main character)
                 BaseUnitEntity mainChar = null;
                 try { mainChar = Game.Instance?.Player?.MainCharacterEntity; } catch { /* ignore */ }
 
@@ -606,7 +504,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 sb.AppendLine("== ALLIES (YOUR PARTY) ==");
                 sb.AppendLine("[CREW ROSTER — Current Party]");
 
-                // ★ v3.64.0: Party health summary
+                // Party health summary
                 float totalHpPct = 0f;
                 int memberCount = 0;
                 bool anyWounded = false;
@@ -639,7 +537,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                         continue;
                     }
 
-                    // ★ Mark the Lord Captain (the player character)
+                    // Mark the Lord Captain (the player character)
                     bool isLordCaptain = mainChar != null && unit == mainChar;
 
                     // Archetype (Officer, Psyker, etc.)
@@ -668,7 +566,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
                     string role = isLordCaptain ? "LORD CAPTAIN (the player)" : archetype;
 
-                    // ★ v3.64.0: Equipment + buffs
+                    // Equipment + buffs
                     string equipment = GetUnitEquipment(unit);
                     string buffs = GetUnitBuffs(unit);
 
@@ -679,7 +577,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     if (!string.IsNullOrEmpty(buffs))
                         sb.AppendLine($"  Buffs: {buffs}");
 
-                    // ★ v3.64.0: Stats summary (exploration only, saves tokens in combat)
+                    // Stats summary (exploration only, saves tokens in combat)
                     if (!inCombat && !unit.IsPet)
                     {
                         string stats = GetUnitStats(unit);
@@ -697,7 +595,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.72.0: Slim party context for small models — names + HP% only,
+        /// Slim party context for small models — names + HP% only,
         /// skips equipment, buffs, and stats to save ~300 tokens.
         /// </summary>
         private static string BuildPartyContextSlim()
@@ -748,7 +646,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
         /// <summary>
         /// Build hostile forces context during active combat.
-        /// ★ v3.64.0: Enhanced with round, momentum, engagement alerts, kill log.
+        /// Enhanced with round, momentum, engagement alerts, kill log.
         /// </summary>
         private static string BuildCombatContext()
         {
@@ -761,7 +659,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 sb.AppendLine("== ENEMIES (HOSTILE) ==");
                 sb.AppendLine("[HOSTILE FORCES — Active Combat]");
 
-                // ★ v3.64.0: Combat round from GameEventCollector
+                // Combat round from GameEventCollector
                 int round = 0;
                 foreach (var evt in GameEventCollector.RecentEvents)
                 {
@@ -780,7 +678,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 float partyHpTotal = 0f, partyHpMax = 0f;
                 float enemyHpTotal = 0f, enemyHpMax = 0f;
 
-                // ★ v3.64.0: Track engagement status for party members
+                // Track engagement status for party members
                 var engagedParty = new List<string>();
 
                 foreach (var unit in allUnits)
@@ -851,7 +749,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     sb.AppendLine($"  ...and {enemyCount - listed} more");
                 sb.AppendLine($"Total hostiles: {enemyCount}");
 
-                // ★ v3.64.0: Battle momentum
+                // Battle momentum
                 if (partyHpMax > 0 && enemyHpMax > 0)
                 {
                     float partyPct = partyHpTotal / partyHpMax;
@@ -868,11 +766,11 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     sb.AppendLine($"[BATTLE MOMENTUM] {momentum} — Party {partyPct:P0} / Hostiles {enemyPct:P0}");
                 }
 
-                // ★ v3.64.0: Engagement alerts
+                // Engagement alerts
                 foreach (var e in engagedParty)
                     sb.AppendLine($"⚠ {e}");
 
-                // ★ v3.64.0: Kill log
+                // Kill log
                 var kills = GameEventCollector.KillCounts;
                 if (kills.Count > 0)
                 {
@@ -896,7 +794,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.64.0: Get equipped weapon names for context.
+        /// Get equipped weapon names for context.
         /// </summary>
         private static string GetUnitEquipment(BaseUnitEntity unit)
         {
@@ -921,7 +819,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.64.0: Get active buff names (max 4 to save tokens).
+        /// Get active buff names (max 4 to save tokens).
         /// </summary>
         private static string GetUnitBuffs(BaseUnitEntity unit)
         {
@@ -947,7 +845,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.64.0: Core Warhammer stats for exploration context.
+        /// Core Warhammer stats for exploration context.
         /// </summary>
         private static string GetUnitStats(BaseUnitEntity unit)
         {
@@ -963,7 +861,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.68.0: Build NPC dialogue transcript for conversation awareness.
+        /// Build NPC dialogue transcript for conversation awareness.
         /// Gives the LLM full context of the ongoing NPC dialogue scene.
         /// </summary>
         private static string BuildDialogueTranscript()
@@ -972,7 +870,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             if (dialogues.Count < 2) return null; // Need at least 2 lines for meaningful context
 
             var sb = new StringBuilder();
-            // ★ v3.74.0: Reframed as cogitator transcript — no quotes to prevent RP continuation
+            // Reframed as cogitator transcript — no quotes to prevent RP continuation
             sb.AppendLine("[ACTIVE DIALOGUE — COGITATOR TRANSCRIPT]");
             sb.AppendLine("(You are observing this conversation. Comment on the content, not the format.)");
 
@@ -988,7 +886,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.68.0: Build combat timeline — round-by-round summary of what happened.
+        /// Build combat timeline — round-by-round summary of what happened.
         /// Gives the LLM narrative flow of the battle, not just a snapshot.
         /// </summary>
         private static string BuildCombatTimeline()
@@ -1071,7 +969,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.66.0: Extract opening phrases from recent assistant messages to prevent repetition.
+        /// Extract opening phrases from recent assistant messages to prevent repetition.
         /// Feeds the LLM explicit "don't repeat these" examples — most effective for small models.
         /// </summary>
         private static string BuildAntiRepetitionContext(List<ChatMessage> chatHistory)
@@ -1097,7 +995,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     openings.Add(opening);
                 }
 
-                // ★ Extract last sentence for closing pattern tracking
+                // Extract last sentence for closing pattern tracking
                 if (endings.Count < 3)
                 {
                     string trimmed = text.TrimEnd();
@@ -1147,7 +1045,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.60.0: Get current area name for location awareness.
+        /// Get current area name for location awareness.
         /// </summary>
         private static string BuildAreaContext()
         {
@@ -1166,7 +1064,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.68.0: World state context — quests, economy, factions, conviction.
+        /// World state context — quests, economy, factions, conviction.
         /// Injected into every LLM call for persistent world awareness.
         /// </summary>
         private static string BuildWorldContext()
@@ -1262,33 +1160,21 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// 프롬프트의 <b>고정</b> 부분 — 페르소나와 규칙만.
         ///
-        /// Ollama 는 프리픽스가 바이트 단위로 동일할 때만 KV 캐시를 재사용한다. 이 문자열은
-        /// 사용자가 페르소나 설정을 바꾸지 않는 한 턴이 바뀌어도 동일하므로, 두 번째 턴부터
-        /// prefill 을 건너뛸 수 있다. 게임 상태처럼 매번 달라지는 값은 절대 여기 넣지 말 것
-        /// — 한 글자만 달라져도 그 뒤 전체가 재계산된다.
         /// </summary>
         private static string BuildStableContent() => GetSystemPrompt();
 
         /// <summary>
-        /// 프롬프트의 <b>가변</b> 부분 — 대화 요약 + SENSOR DATA + 반복 방지.
         ///
-        /// 파티 HP·지역·월드 상태·전투 상황은 게임이 진행되면 계속 바뀐다. 예전에는 이 내용이
-        /// system 메시지(= 캐시 프리픽스)에 들어가 있어 <b>턴마다 프롬프트 전체가 재처리</b>됐다.
-        /// 이제 가장 최근 user 턴에 붙는다 — 앞쪽이 고정되므로 캐시가 살아 있고,
-        /// 현재 상태가 사용자의 질문 바로 옆에 오므로 참조도 쉬워진다.
-        /// (전투 쪽 <c>LLMScorer</c> 는 원래부터 이 구조였다 — 시스템 메시지는 역할별 캐시,
-        ///  전장 상태는 user 메시지.)
         /// </summary>
         private static string BuildVolatileContent(string conversationSummary, MachineSpiritConfig config = null, List<ChatMessage> chatHistory = null)
         {
             var systemSb = new StringBuilder(256);
 
-            // ★ v3.72.0: Small model budget — skip heavy sections to stay within 4K context
+            // Small model budget — skip heavy sections to stay within 4K context
             bool isSmall = IsSmallModel(config);
 
-            // ★ Conversation summary (from background summarization)
+            // Conversation summary (from background summarization)
             if (!string.IsNullOrEmpty(conversationSummary))
             {
                 systemSb.AppendLine();
@@ -1297,7 +1183,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 systemSb.AppendLine(conversationSummary);
             }
 
-            // ★ v3.60.0: Current location
+            // Current location
             string areaContext = BuildAreaContext();
             bool hasSensorHeader = false;
 
@@ -1311,7 +1197,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
 
             // Party roster as sensor data
-            // ★ v3.72.0: Small models get slim party context (names + HP% only)
+            // Small models get slim party context (names + HP% only)
             string partyContext = isSmall ? BuildPartyContextSlim() : BuildPartyContext();
 
             if (!string.IsNullOrEmpty(partyContext))
@@ -1323,8 +1209,8 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 hasSensorHeader = true;
             }
 
-            // ★ v3.68.0: World state — quests, economy, factions
-            // ★ v3.72.0: Skip for small models (saves ~200 tokens)
+            // World state — quests, economy, factions
+            // Skip for small models (saves ~200 tokens)
             if (!isSmall)
             {
                 string worldContext = BuildWorldContext();
@@ -1341,7 +1227,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 }
             }
 
-            // ★ v3.68.0: Location intel — area + active quests from blueprints
+            // Location intel — area + active quests from blueprints
             try
             {
                 string locationIntel = GameKnowledge.BuildLocationIntel();
@@ -1350,7 +1236,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
             catch { }
 
-            // ★ v3.58.0: Enemy roster during active combat
+            // Enemy roster during active combat
             string combatContext = BuildCombatContext();
             if (!string.IsNullOrEmpty(combatContext))
             {
@@ -1364,7 +1250,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 systemSb.AppendLine(combatContext);
             }
 
-            // ★ v3.68.0: Tactical intel — enemy/weapon knowledge from blueprints
+            // Tactical intel — enemy/weapon knowledge from blueprints
             try
             {
                 string tacticalIntel = GameKnowledge.BuildTacticalIntel();
@@ -1373,7 +1259,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
             catch { }
 
-            // ★ v3.68.0: Combat timeline — narrative flow of the battle
+            // Combat timeline — narrative flow of the battle
             string combatTimeline = BuildCombatTimeline();
             if (!string.IsNullOrEmpty(combatTimeline))
             {
@@ -1387,8 +1273,8 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 systemSb.AppendLine(combatTimeline);
             }
 
-            // ★ v3.68.0: NPC dialogue transcript — full conversation context
-            // ★ v3.72.0: Only inject during active dialogue scenes to prevent context pollution
+            // NPC dialogue transcript — full conversation context
+            // Only inject during active dialogue scenes to prevent context pollution
             bool inDialogue = false;
             try { inDialogue = Kingmaker.Game.Instance?.DialogController?.Dialog != null; } catch { }
             if (inDialogue)
@@ -1418,15 +1304,15 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                     systemSb.AppendLine("--- SENSOR DATA (read-only observations, do NOT copy or repeat these) ---");
                 }
                 systemSb.AppendLine("[Sensor log]");
-                // ★ v3.72.0: Small models get fewer events to stay within context budget
+                // Small models get fewer events to stay within context budget
                 int maxEvents = isSmall ? 10 : 30;
                 int start = events.Count > maxEvents ? events.Count - maxEvents : 0;
                 for (int i = start; i < events.Count; i++)
                     systemSb.AppendLine(events[i].ToString());
             }
 
-            // ★ v3.66.0: Anti-repetition — feed recent openings as "don't repeat these"
-            // ★ v3.72.0: Skip for small models (saves 200-300 tokens)
+            // Anti-repetition — feed recent openings as "don't repeat these"
+            // Skip for small models (saves 200-300 tokens)
             if (!isSmall && chatHistory != null && chatHistory.Count > 0)
             {
                 string antiRep = BuildAntiRepetitionContext(chatHistory);
@@ -1437,7 +1323,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 }
             }
 
-            // ★ v3.71.0: Mistral/NeMo anti-proxy reinforcement
+            // Mistral/NeMo anti-proxy reinforcement
             // NeMo models tend to generate text on behalf of the user or continue the user's turn
             if (config != null && LLMClient.DetectFamily(config.Model) == LLMClient.ModelFamily.Mistral)
             {
@@ -1450,7 +1336,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 systemSb.AppendLine("- When greeted, respond with a brief greeting in character. Do not ramble.");
             }
 
-            // ★ v3.71.0: Qwen3 thinking mode suppression + language matching
+            // Qwen3 thinking mode suppression + language matching
             if (config != null)
             {
                 var qFamily = LLMClient.DetectFamily(config.Model);
@@ -1470,7 +1356,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 }
             }
 
-            // ★ v3.74.0: Anti-narration anchor — placed near generation point for maximum effect
+            // Anti-narration anchor — placed near generation point for maximum effect
             systemSb.AppendLine();
             var antiNarFamily = config != null ? LLMClient.DetectFamily(config.Model) : LLMClient.ModelFamily.Other;
             if (antiNarFamily == LLMClient.ModelFamily.Mistral)
@@ -1478,8 +1364,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             else
                 systemSb.AppendLine("[REMINDER: Respond as Machine Spirit only. First person. No narration.]");
 
-            // 각 섹션이 앞에 빈 줄을 붙이므로 선두 개행이 남는다. system 안에 있을 때는
-            // 고정 프롬프트에 이어져 문제 없었지만, 이제 user 메시지 맨 앞이라 정리한다.
             return systemSb.ToString().TrimStart('\r', '\n');
         }
 
@@ -1494,7 +1378,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.71.0: Models that need system message injected into first user turn.
+        /// Models that need system message injected into first user turn.
         /// Gemma: ignores system role entirely — always needs workaround.
         /// Mistral/NeMo: only if model has no proper template (bare community upload).
         ///   If template was auto-fixed by OllamaSetup, standard system role works fine.
@@ -1516,7 +1400,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.64.0: Dynamic history window — smaller models get fewer messages to stay within context.
+        /// Dynamic history window — smaller models get fewer messages to stay within context.
         /// </summary>
         private static int GetHistoryWindow(MachineSpiritConfig config)
         {
@@ -1552,13 +1436,10 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         {
             var messages = new List<LLMClient.ChatMessage>();
 
-            // 프롬프트를 고정(페르소나·규칙)/가변(요약·SENSOR DATA)으로 분리한다.
-            // 고정 부분만 앞에 두어야 Ollama 가 KV 캐시 프리픽스를 재사용할 수 있다.
-            // 가변 부분은 아래에서 가장 최근 user 턴에 붙인다.
             string systemContent = BuildStableContent();
             string volatileContent = BuildVolatileContent(conversationSummary, config, chatHistory);
 
-            // ★ v3.71.0: System-in-user workaround for Gemma + Mistral
+            // System-in-user workaround for Gemma + Mistral
             // Gemma: ignores system role entirely
             // Mistral/NeMo: system message loses authority in multi-turn, drops in single-message edge case
             bool useGemmaWorkaround = NeedsSystemInUserWorkaround(config);
@@ -1577,7 +1458,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 });
             }
 
-            // ★ v3.64.0: Dynamic history window based on model context size
+            // Dynamic history window based on model context size
             int maxHistory = GetHistoryWindow(config);
             int histStart = chatHistory.Count > maxHistory ? chatHistory.Count - maxHistory : 0;
             bool systemInjected = false;
@@ -1613,8 +1494,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 }
             }
 
-            // Current user message — 가변 컨텍스트(요약·SENSOR DATA)를 여기에 붙인다.
-            // 여기까지의 메시지는 턴이 바뀌어도 동일하므로 프리픽스 캐시가 유지된다.
             if (!string.IsNullOrEmpty(userMessage))
             {
                 string content = userMessage;
@@ -1645,8 +1524,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
             else if (!string.IsNullOrEmpty(volatileContent))
             {
-                // userMessage 없는 빌드(아이들 코멘터리 등) — 가변 컨텍스트를 붙일 곳이 없으면
-                // 모델이 현재 상황을 전혀 못 본다. 마지막 user 턴에 이어 붙이거나 새로 추가한다.
                 if (messages.Count > 0 && messages[messages.Count - 1].Role == "user")
                 {
                     var last = messages[messages.Count - 1];
@@ -1673,7 +1550,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             return messages;
         }
 
-        // ★ v3.70.0: RAG — build prompt with search results for knowledge queries
+        // RAG — build prompt with search results for knowledge queries
         public static List<LLMClient.ChatMessage> BuildForKnowledgeQuery(
             string query, List<Knowledge.SearchResult> results,
             List<ChatMessage> chatHistory, MachineSpiritConfig config, string conversationSummary)
@@ -1681,8 +1558,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             // Build the same way as Build() but add [REFERENCE DATA] section
             var messages = new List<LLMClient.ChatMessage>();
 
-            // Build() 과 동일한 분리 — 고정 부분만 프리픽스에 둔다.
-            // 참고 자료(REFERENCE DATA)는 질의마다 달라지므로 당연히 가변 쪽이다.
             string systemContent = BuildStableContent();
             var volatileSb = new StringBuilder(BuildVolatileContent(conversationSummary, config, chatHistory));
 
@@ -1726,7 +1601,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             for (int i = start; i < chatHistory.Count; i++)
             {
                 var msg = chatHistory[i];
-                if (string.IsNullOrWhiteSpace(msg.Text)) continue; // ★ Skip empty history messages
+                if (string.IsNullOrWhiteSpace(msg.Text)) continue; // Skip empty history messages
                 // Skip internal system notifications (not real conversation)
                 if (!msg.IsUser && msg.Text.StartsWith("[")) continue;
                 string role = msg.IsUser ? "user" : "assistant";
@@ -1746,7 +1621,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             }
 
             // Add user query with system injection for Gemma/Mistral
-            // 가변 컨텍스트(SENSOR DATA + REFERENCE DATA)는 질의 바로 앞에 붙인다.
             string queryContent = string.IsNullOrEmpty(volatileContent)
                 ? query
                 : $"{volatileContent}\n\n{query}";
@@ -1755,7 +1629,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
                 var family = LLMClient.DetectFamily(config?.Model);
                 string tag = family == LLMClient.ModelFamily.Mistral ? "### System Instructions ###" : "[INSTRUCTION]";
                 string endTag = family == LLMClient.ModelFamily.Mistral ? "### End Instructions ###" : "[/INSTRUCTION]";
-                // queryContent 에는 이미 가변 컨텍스트가 붙어 있다 — query 로 되돌리면 참고 자료가 사라진다.
                 queryContent = $"{tag}\n{systemContent}\n{endTag}\n\n{queryContent}";
             }
             messages.Add(new LLMClient.ChatMessage { Role = "user", Content = queryContent });
@@ -1775,7 +1648,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             var lang = Main.Settings?.UILanguage ?? Language.English;
             string instruction = lang switch
             {
-                Language.Korean => "이 이벤트에 대해 캐릭터에 맞게 짧게 코멘트하라. 이전 메시지와 완전히 다른 관점과 표현을 사용하라.",
                 Language.Russian => "Прокомментируй это событие кратко, в образе. Используй совершенно другой подход и фразы, чем в прошлых сообщениях.",
                 Language.Japanese => "このイベントについてキャラクターに合わせて短くコメントせよ。前回とは全く異なる視点と表現を使え。",
                 Language.Chinese => "对此事件进行简短的角色内评论。使用与之前消息完全不同的角度和表达方式。",
@@ -1786,7 +1658,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.66.0: Build messages for dialogue reaction — Machine Spirit comments on NPC conversations.
+        /// Build messages for dialogue reaction — Machine Spirit comments on NPC conversations.
         /// Uses [SKIP] mechanism so uninteresting dialogue is ignored.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForDialogue(
@@ -1798,19 +1670,18 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             var lang = Main.Settings?.UILanguage ?? Language.English;
             string instruction = lang switch
             {
-                Language.Korean => "코기테이터가 이 대화를 가로챘다. 네 성격에 맞게 이 대화 내용에 대해 짧게 의견을 말하라 (1-2문장). 관심 없는 대화면 [SKIP]으로만 응답하라.",
                 Language.Russian => "Когитатор перехватил этот разговор. Прокомментируй содержание кратко, в образе (1-2 предложения). Если неинтересно — ответь только [SKIP].",
                 Language.Japanese => "コギテイターがこの会話を傍受した。キャラクターに合わせて短くコメントせよ（1-2文）。興味がなければ[SKIP]とだけ答えよ。",
                 Language.Chinese => "认知体截获了这段对话。用你的角色身份简短评论（1-2句）。如果对话无趣，只回复[SKIP]。",
                 _ => "Cogitator intercepted this conversation. Comment briefly in character (1-2 sentences). If the dialogue is mundane, respond with [SKIP] only."
             };
-            // ★ v3.74.0: Reframed as cogitator log — no quotes to prevent RP continuation
+            // Reframed as cogitator log — no quotes to prevent RP continuation
             string prompt = $"[COGITATOR LOG] Vox activity detected — {evt.Speaker} discussed: {evt.Text}\n{instruction}";
             return Build(chatHistory, config, prompt, conversationSummary);
         }
 
         /// <summary>
-        /// ★ v3.70.0: Build prompt for dialogue scene START — introduce the NPC/situation.
+        /// Build prompt for dialogue scene START — introduce the NPC/situation.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForDialogueStart(
             List<ChatMessage> chatHistory,
@@ -1819,7 +1690,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         {
             var dialogueLines = GameEventCollector.DialogueBuffer;
             var sb = new StringBuilder();
-            // ★ v3.74.0: Reframed as cogitator sensor data
+            // Reframed as cogitator sensor data
             sb.AppendLine("[COGITATOR LOG — DIALOGUE SCENE STARTING]");
             if (dialogueLines.Count > 0)
             {
@@ -1830,7 +1701,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             var lang = Main.Settings?.UILanguage ?? Language.English;
             string instruction = lang switch
             {
-                Language.Korean => "대화 장면이 시작되었다. 누구와 대화하는지, 상황이 어떤지 짧게 소개하라 (1-2문장). 지식 기반이 있으면 활용하라. 할 말이 없으면 [SKIP]으로만 응답하라.",
                 Language.Russian => "Началась сцена диалога. Кратко представь, кто говорит и какова ситуация (1-2 предложения). Используй базу знаний, если доступна. Если нечего сказать — ответь [SKIP].",
                 Language.Japanese => "対話シーンが始まった。誰と話しているか、状況を簡潔に紹介せよ（1-2文）。ナレッジベースがあれば活用せよ。言うことがなければ[SKIP]とだけ答えよ。",
                 Language.Chinese => "对话场景开始了。简要介绍正在和谁对话及情况（1-2句）。如有知识库请活用。无话可说则只回复[SKIP]。",
@@ -1842,7 +1712,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.70.0: Build prompt for dialogue scene END — summarize reaction.
+        /// Build prompt for dialogue scene END — summarize reaction.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForDialogueEnd(
             List<ChatMessage> chatHistory,
@@ -1851,7 +1721,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         {
             var dialogueLines = GameEventCollector.DialogueBuffer;
             var sb = new StringBuilder();
-            // ★ v3.74.0: Reframed as cogitator sensor data
+            // Reframed as cogitator sensor data
             sb.AppendLine("[COGITATOR LOG — DIALOGUE SCENE CONCLUDED]");
             if (dialogueLines.Count > 0)
             {
@@ -1862,7 +1732,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             var lang = Main.Settings?.UILanguage ?? Language.English;
             string instruction = lang switch
             {
-                Language.Korean => "대화 장면이 방금 끝났다. 논의된 내용에 대해 짧게 전체적인 반응이나 코멘트를 하라 (1-2문장). 사소한 대화였으면 [SKIP]으로만 응답하라.",
                 Language.Russian => "Сцена диалога завершилась. Дай краткую общую реакцию или комментарий о том, что обсуждалось (1-2 предложения). Если разговор тривиальный — ответь [SKIP].",
                 Language.Japanese => "対話シーンが終了した。議論された内容について簡潔に全体的な反応やコメントをせよ（1-2文）。些細な会話であれば[SKIP]とだけ答えよ。",
                 Language.Chinese => "对话场景刚结束。简要评论讨论的内容（1-2句）。如果对话微不足道，只回复[SKIP]。",
@@ -1874,7 +1743,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.66.0: Build messages for session greeting — Machine Spirit welcomes the Lord Captain.
+        /// Build messages for session greeting — Machine Spirit welcomes the Lord Captain.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForGreeting(
             List<ChatMessage> chatHistory,
@@ -1884,7 +1753,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             var lang = Main.Settings?.UILanguage ?? Language.English;
             string instruction = lang switch
             {
-                Language.Korean => "함선 시스템이 재가동되었다. 로드 캡틴에게 성격에 맞게 짧게 인사하라. (1-2문장)",
                 Language.Russian => "Системы корабля перезагружены. Кратко поприветствуй Лорда-Капитана в образе. (1-2 предложения)",
                 Language.Japanese => "艦のシステムが再起動した。ロード・キャプテンにキャラクターに合わせて短く挨拶せよ。（1-2文）",
                 Language.Chinese => "舰船系统已重启。用你的角色身份简短地向领主舰长问好。（1-2句）",
@@ -1894,7 +1762,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.66.0: Build messages for area transition — Machine Spirit scans new location.
+        /// Build messages for area transition — Machine Spirit scans new location.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForAreaTransition(
             GameEvent evt,
@@ -1905,7 +1773,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
             var lang = Main.Settings?.UILanguage ?? Language.English;
             string instruction = lang switch
             {
-                Language.Korean => "함선 센서가 새 구역 진입을 감지했다. 이 장소에 대해 성격에 맞게 짧게 코멘트하라. (1-2문장)",
                 Language.Russian => "Сенсоры корабля обнаружили вход в новую зону. Кратко прокомментируй это место в образе. (1-2 предложения)",
                 Language.Japanese => "艦のセンサーが新たな区域への進入を検知した。この場所についてキャラクターに合わせて短くコメントせよ。（1-2文）",
                 Language.Chinese => "舰船传感器探测到进入新区域。用你的角色身份简短评论这个地方。（1-2句）",
@@ -1916,7 +1783,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         }
 
         /// <summary>
-        /// ★ v3.68.0: Build prompt for batched events from EventCoalescer.
+        /// Build prompt for batched events from EventCoalescer.
         /// </summary>
         public static List<LLMClient.ChatMessage> BuildForMergedEvents(
             List<GameEvent> events,
@@ -1932,7 +1799,6 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
 
             string instruction = lang switch
             {
-                Language.Korean => $"다음 이벤트들이 방금 발생했다. 한 번에 자연스럽게 반응하라. 2-4문장.\n{eventDesc}",
                 Language.Russian => $"Следующие события только что произошли. Отреагируй естественно в одном ответе. 2-4 предложения.\n{eventDesc}",
                 Language.Japanese => $"以下のイベントが発生した。一度に自然に反応せよ。2-4文。\n{eventDesc}",
                 Language.Chinese => $"以下事件刚刚发生。用一个回复自然地回应。2-4句。\n{eventDesc}",
@@ -1981,8 +1847,8 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         Scan,
         Vox,
         Greeting,
-        Faith,    // ★ v3.68.0
-        Quest     // ★ v3.68.0
+        Faith,
+        Quest
     }
 
     /// <summary>
@@ -1993,7 +1859,7 @@ Style examples (use as rough guides, NOT templates -- be creative and vary your 
         public bool IsUser;
         public string Text;
         public float Timestamp;
-        public MessageCategory Category; // ★ v3.66.0: Color-coded message categories
-        public int Id; // ★ 스트리밍 추적용 고유 Id (0=미할당). 인덱스/타임스탬프 시프트·충돌에 안전한 추적.
+        public MessageCategory Category; // Color-coded message categories
+        public int Id;
     }
 }

@@ -276,7 +276,7 @@ namespace CompanionAI_v3.MachineSpirit
         }
 
         // ════════════════════════════════════════════════════════════
-        // ★ v3.70.0: Installed Model Detection + Management
+        // Installed Model Detection + Management
         // ════════════════════════════════════════════════════════════
 
         public struct InstalledModel
@@ -389,7 +389,7 @@ namespace CompanionAI_v3.MachineSpirit
         }
 
         // ════════════════════════════════════════════════════════════
-        // ★ v3.71.0: Auto-template fix for template-less community models
+        // Auto-template fix for template-less community models
         // ════════════════════════════════════════════════════════════
 
         /// <summary>

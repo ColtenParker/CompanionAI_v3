@@ -26,10 +26,6 @@ namespace CompanionAI_v3.GameInterface
     {
         #region Unit State
 
-        /// <summary>
-        /// HP 퍼센트 반환
-        /// ★ v3.0.1: GetActualHP/GetActualMaxHP 기반으로 통합
-        /// </summary>
         public static float GetHPPercent(BaseUnitEntity unit)
         {
             if (unit == null) return 0f;
@@ -40,7 +36,6 @@ namespace CompanionAI_v3.GameInterface
                 if (max <= 0) return 100f;
                 return (float)current / max * 100f;
             }
-            // ★ v3.13.0: 안전한 기본값 — 0f (부상으로 판단 → 방어적 행동 유도)
             catch (Exception ex)
             {
                 Log.Engine.Warn($"[CombatAPI] GetHPPercent failed for {unit?.CharacterName}: {ex.Message}");
@@ -48,21 +43,13 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.0.13 Fix: AP/MP 수정
-        /// Yellow = Action Points (스킬/공격용)
-        /// Blue = Movement Points (이동용)
-        /// </summary>
         public static float GetCurrentAP(BaseUnitEntity unit)
         {
             if (unit == null) return 0f;
             try
             {
-                // ★ Yellow Action Points = 액션 포인트 (능력/공격)
-                // ★ v3.13.0: ?? 0f (기존 3f → AP 없으면 EndTurn이 안전)
                 return unit.CombatState?.ActionPointsYellow ?? 0f;
             }
-            // ★ v3.13.0: 안전한 기본값 — 0f (AP 없음 → EndTurn)
             catch (Exception ex)
             {
                 Log.Engine.Warn($"[CombatAPI] GetCurrentAP failed for {unit?.CharacterName}: {ex.Message}");
@@ -70,19 +57,13 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.0.13 Fix: AP/MP 수정
-        /// Blue = Movement Points (이동용)
-        /// </summary>
         public static float GetCurrentMP(BaseUnitEntity unit)
         {
             if (unit == null) return 0f;
             try
             {
-                // ★ Blue Action Points = 이동 포인트 (Movement Points)
                 return unit.CombatState?.ActionPointsBlue ?? 0f;
             }
-            // ★ v3.13.0: 로깅 추가 (기본값 0f는 이미 안전)
             catch (Exception ex)
             {
                 Log.Engine.Warn($"[CombatAPI] GetCurrentMP failed for {unit?.CharacterName}: {ex.Message}");
@@ -90,12 +71,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// 다음 턴 시작 시 갖게 될 이동력(MP) — 턴 시작 AP Blue 기준.
-        /// "여기까지 물러서도 다음 턴에 복귀 가능한가" 판단에 사용한다.
-        /// 게임 ProtectionTileScorer 가 적 위협 반경을 구할 때 쓰는 것과 같은 소스
-        /// (GetEnemyTurnThreatScore 폴백 경로 참조). 조회 실패 시 현재 MP 로 폴백.
-        /// </summary>
         public static float GetNextTurnMP(BaseUnitEntity unit)
         {
             if (unit == null) return 0f;
@@ -112,31 +87,15 @@ namespace CompanionAI_v3.GameInterface
             return GetCurrentMP(unit);
         }
 
-        /// <summary>
-        /// ★ v3.111.18 Phase C.4: 적별 threat range 턴별 캐시.
-        ///   reflection 호출 (AiCollectedDataStorage + weapon blueprint)이 비싸서
-        ///   EvaluatePosition이 tile × enemies 반복 호출 시 3,200회/scan 핫스팟.
-        ///   threat range는 한 턴 동안 불변(무기/학습 데이터 턴 중 안 바뀜) → 캐시 안전.
-        ///   무효화: CombatCache.ClearAll() (턴 시작).
-        /// </summary>
         private static readonly Dictionary<BaseUnitEntity, int> _enemyThreatRangeCache
             = new Dictionary<BaseUnitEntity, int>();
 
-        /// <summary>★ v3.111.18: 턴 시작 시 CombatCache.ClearAll()에서 호출.</summary>
         public static void ClearEnemyThreatRangeCache() => _enemyThreatRangeCache.Clear();
 
-        /// <summary>
-        /// ★ v3.110.20: 적의 위협 사거리 (타일 단위).
-        /// 게임 AI 학습 데이터 (GetThreatRange) + 현재 장비 무기 사거리 중 큰 값.
-        /// 게임 학습이 없는 신규 유닛은 무기 사거리로 폴백.
-        /// 게임 패턴: AttackEffectivenessTileScorer.CalculateEnemyTargetThreatScore
-        /// ★ v3.111.18 Phase C.4: 턴별 캐시 적용.
-        /// </summary>
         public static int GetEnemyThreatRangeInTiles(BaseUnitEntity enemy)
         {
             if (enemy == null) return 0;
 
-            // ★ v3.111.18: 턴 내 캐시 체크
             if (_enemyThreatRangeCache.TryGetValue(enemy, out int cached))
                 return cached;
 
@@ -176,27 +135,17 @@ namespace CompanionAI_v3.GameInterface
         }
 
         /// <summary>
-        /// 적이 다음 턴에 targetPos 를 위협할 수 있는지 점수화 (0 / 0.5 / 1).
-        ///
-        /// 1순위 (정확): EnemyMoveCache — 게임의 AsyncUpdateEnemyMoveVariants 가
-        ///   사전 계산한 도달 가능 노드 리스트. 그 어떤 노드에서도 무기 사거리 안에
-        ///   targetPos 가 들어오면 위협 1.0, 못 들어오면 0.
-        ///
-        /// 2순위 (폴백 — 캐시 미스): 게임 자체 ProtectionTileScorer 공식 모방.
-        ///   다음 턴 시작 시 받을 MP (WarhammerInitialAPBlue.ModifiedValue) ÷
-        ///   타일당 MP 비용 (WarhammerMovementApPerCell) → 도달 가능 타일 수.
-        ///   현재 잔여 ActionPointsBlue 가 아님 — 턴제 게임에서 잔여값은 의미 없음.
-        ///
-        /// 이전 버그: ActionPointsBlue (현재 잔여) 를 타일처럼 더해서 사용 →
-        ///   적이 자기 턴 끝낸 후엔 항상 위협 0 으로 평가 → 다음 턴 둘러싸일 위치를
-        ///   "안전" 으로 평가하는 결정적 결함. 실세션 검증 (Argenta Hide=6.7 케이스).
+        /// How surely the enemy can attack targetPos on its next turn: 1 when it can from where it stands or from a cell
+        /// it reaches with little movement, 0.5 when only its full movement brings targetPos into its threat range, else 0.
+        /// EnemyMoveCache holds the game's AiConsideredMoveVariants: cells the enemy reaches with 2 movement points only
+        /// (AsyncTaskNodeInitializeDecisionContext.AsyncUpdateEnemyMoveVariants, thinned beyond 2), not its whole reach.
+        /// So a miss there falls through to the movement-point estimate instead of meaning "out of reach".
         /// </summary>
         public static float GetEnemyTurnThreatScore(BaseUnitEntity enemy, UnityEngine.Vector3 targetPos)
         {
             if (enemy == null) return 0f;
             int threatRange = GetEnemyThreatRangeInTiles(enemy);
 
-            // 1순위: 게임이 사전 계산한 도달 가능 노드 (정답 데이터)
             var moveVariants = EnemyMoveCache.Get(enemy);
             if (moveVariants != null && moveVariants.Count > 0)
             {
@@ -212,18 +161,12 @@ namespace CompanionAI_v3.GameInterface
                     float dist = GetDistanceInTiles(targetPos, nodePos);
                     if (dist <= threatRange) return 1.0f;
                 }
-                return 0f;
             }
 
-            // 2순위 폴백: 다음 턴 시작 MP 기준 (게임 ProtectionTileScorer 공식)
-            float maxMP = 0f;
+            float maxMP = GetNextTurnMP(enemy);
             float costPerCell = 1f;
             try
             {
-                var initialAP = enemy.CombatState?.WarhammerInitialAPBlue;
-                if (initialAP != null) maxMP = (float)initialAP.ModifiedValue;
-                else if (enemy.Blueprint != null) maxMP = (float)enemy.Blueprint.WarhammerInitialAPBlue;
-
                 if (enemy.Blueprint != null)
                     costPerCell = enemy.Blueprint.WarhammerMovementApPerCell;
             }
@@ -239,19 +182,11 @@ namespace CompanionAI_v3.GameInterface
             return 0f;
         }
 
-        // ★ v3.110.21 Phase 3: UnitPartPriorityTarget 리플렉션 캐시.
-        // m_PriorityTargets가 private이라 FieldInfo 캐싱 필수.
         private static System.Reflection.FieldInfo _priorityTargetsField;
         private static bool _priorityTargetsFieldLookupAttempted;
 
         /// <summary>
-        /// ★ v3.110.21: 이 타겟이 공격자의 "우선 공격 대상" 여부.
-        /// 도발/마크/겨냥 능력으로 UnitPartPriorityTarget.AddTarget된 Buff 리스트 순회.
-        /// Buff.Owner == target이면 priority target.
         ///
-        /// 게임 API: UnitPartPriorityTarget.GetPriorityTarget(BlueprintBuff)은 forward 전용.
-        /// 역방향 조회 ("이 타겟이 우선인가") 위해 m_PriorityTargets 리플렉션 접근.
-        /// FieldInfo 캐시로 성능 부담 최소화 (조회 1회당 ~마이크로초).
         /// </summary>
         public static bool IsPriorityTargetFor(BaseUnitEntity target, BaseUnitEntity attacker)
         {
@@ -262,7 +197,6 @@ namespace CompanionAI_v3.GameInterface
                 var priorityPart = attacker.GetOptional<Kingmaker.UnitLogic.Parts.UnitPartPriorityTarget>();
                 if (priorityPart == null) return false;
 
-                // FieldInfo 1회 lookup + 캐싱
                 if (!_priorityTargetsFieldLookupAttempted)
                 {
                     _priorityTargetsFieldLookupAttempted = true;
@@ -318,12 +252,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.111.14: 능력 표시명 안전 조회 — LocalizedString 예외 격리.
-        /// ability.Name(대문자 N)은 LocalizedString 경유 → 번역 key 누락/깨진 asset reference 시 예외.
-        /// bp.name(소문자 n)은 Unity ScriptableObject 내부 이름 → 번역 비경유, 항상 안전.
-        /// 로그/디버그 문자열 interpolation에서 사용 (매칭 용도 아님 — 매칭은 GUID 기반 유지).
-        /// </summary>
         public static string GetAbilityDisplayName(AbilityData ability)
         {
             if (ability == null) return "null";
@@ -332,7 +260,7 @@ namespace CompanionAI_v3.GameInterface
                 var name = ability.Name;
                 if (!string.IsNullOrEmpty(name)) return name;
             }
-            catch { /* LocalizedString 예외 → fallback */ }
+            catch { }
 
             try
             {
@@ -345,14 +273,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.111.12: 게임 canonical API 기반 ExtraTurn(임시턴) 감지.
-        /// 디컴파일 참조: TurnController.GetInterruptingOrder (private static helper).
-        ///   - 일반 유닛: unit.Initiative.InterruptingOrder > 0
-        ///   - Squad 유닛: squad.Initiative.InterruptingOrder > 0 (companions는 squad 아니지만 safety)
-        /// 게임이 TurnOrderQueue.InterruptCurrentUnit에서 셋업, TurnController.EndUnitTurn에서 0 리셋.
-        /// v3.111.8 ~ 10의 Harmony hybrid를 대체 — 결정적, 즉시성, 레이싱 없음.
-        /// </summary>
         public static bool IsExtraTurn(BaseUnitEntity unit)
         {
             if (unit == null) return false;
@@ -360,7 +280,6 @@ namespace CompanionAI_v3.GameInterface
             {
                 if (unit.Initiative == null) return false;
 
-                // Squad 경로 (defense-in-depth — companions는 not-in-squad지만 enemy mob에 섞일 가능성)
                 if (unit.IsInSquad)
                 {
                     var squadPart = unit.GetSquadOptional();
@@ -377,10 +296,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>
-        /// ★ v3.0.10: 명령 큐가 비어있는지 확인 (이전 명령 완료 여부)
-        /// 게임의 TaskNodeWaitCommandsDone과 동일한 체크
-        /// </summary>
         public static bool IsCommandQueueEmpty(BaseUnitEntity unit)
         {
             if (unit == null) return true;
@@ -396,7 +311,6 @@ namespace CompanionAI_v3.GameInterface
         }
 
         /// <summary>
-        /// ★ v3.0.10: 유닛이 다음 행동을 할 준비가 되었는지 확인
         /// Commands.Empty && CanActInTurnBased
         /// </summary>
         public static bool IsReadyForNextAction(BaseUnitEntity unit)
@@ -418,7 +332,6 @@ namespace CompanionAI_v3.GameInterface
             if (from == null || to == null) return float.MaxValue;
             try
             {
-                // ★ v3.8.66: 게임 API 기반 (SizeRect 반영) — 미터 단위
                 return (float)from.DistanceToInCells(to) * GridCellSize;
             }
             catch (Exception ex)
@@ -439,9 +352,6 @@ namespace CompanionAI_v3.GameInterface
 
             try
             {
-                // ★ v3.9.40: IsInCombat 필터로 현재 전투 참가자만 포함
-                // 기존: AllBaseAwakeUnits 전체 → 맵 전체의 모든 적 포함 (비전투 적까지 타겟팅)
-                // 수정: IsInCombat 플래그로 현재 전투에 참가 중인 유닛만 필터링
                 var allUnits = Game.Instance?.State?.AllBaseAwakeUnits;
                 if (allUnits == null) return enemies;
 
@@ -453,7 +363,6 @@ namespace CompanionAI_v3.GameInterface
                     if (other == null || other == unit) continue;
                     if (other.LifeState.IsDead) continue;
 
-                    // ★ v3.9.40: 턴제 전투 중이면 전투 참가자만 포함
                     if (inTurnBasedCombat && !other.IsInCombat)
                     {
                         skippedNonCombat++;
@@ -473,7 +382,6 @@ namespace CompanionAI_v3.GameInterface
             }
             catch (Exception ex)
             {
-                // ★ v3.4.01: P1-2 예외 상세 로깅
                 if (Main.IsDebugEnabled) Log.Engine.Error(ex, $"[CombatAPI] GetEnemies error");
             }
 
@@ -495,7 +403,6 @@ namespace CompanionAI_v3.GameInterface
                     if (other == null || other == unit) continue;
                     if (other.LifeState.IsDead) continue;
 
-                    // 아군 판별
                     bool isAlly = unit.IsPlayerFaction == other.IsPlayerFaction;
 
                     if (isAlly)
@@ -506,7 +413,6 @@ namespace CompanionAI_v3.GameInterface
             }
             catch (Exception ex)
             {
-                // ★ v3.4.01: P1-2 예외 상세 로깅
                 if (Main.IsDebugEnabled) Log.Engine.Error(ex, $"[CombatAPI] GetAllies error");
             }
 
@@ -517,10 +423,7 @@ namespace CompanionAI_v3.GameInterface
 
         #region Unit Stat Query API (v3.26.0)
 
-        // ─── ★ v3.26.0: 유닛 스탯 조회 API ──────────────────────────────────
-        // 적/아군 동일 API — BaseUnitEntity.GetStatOptional()
 
-        /// <summary>스탯 최종값 (모든 버프/디버프 적용 후)</summary>
         public static int GetStatValue(BaseUnitEntity unit, StatType stat)
         {
             try
@@ -530,34 +433,29 @@ namespace CompanionAI_v3.GameInterface
             catch { return 0; }
         }
 
-        /// <summary>방어구 흡수값 (장비 + 스탯 보너스)</summary>
-        public static int GetArmorAbsorption(BaseUnitEntity unit)
-        {
-            try
-            {
-                int equipArmor = unit?.Body?.Armor?.MaybeArmor?.Blueprint?.DamageAbsorption ?? 0;
-                int statBonus = GetStatValue(unit, StatType.DamageAbsorption);
-                return equipArmor + statBonus;
-            }
-            catch { return 0; }
-        }
-
-        /// <summary>편향값 (장비 + 스탯)</summary>
-        public static int GetDeflection(BaseUnitEntity unit)
-        {
-            try
-            {
-                int equipDeflect = unit?.Body?.Armor?.MaybeArmor?.Blueprint?.DamageDeflection ?? 0;
-                int statBonus = GetStatValue(unit, StatType.DamageDeflection);
-                return equipDeflect + statBonus;
-            }
-            catch { return 0; }
-        }
-
         /// <summary>
-        /// ★ v3.26.0: CC 저항력 추정 (0-100)
-        /// 높을수록 CC에 강함. Toughness + Willpower 기반 간이 추정.
+        /// The unit's armor absorption as the game computes it (worn armor plus every armor bonus from features,
+        /// buffs and army traits such as natural armor or Warp Creature), via the same rule the game's tooltip uses.
         /// </summary>
+        public static int GetArmorAbsorption(BaseUnitEntity unit) => CalculateArmor(unit)?.ResultAbsorption ?? 0;
+
+        /// <summary>The unit's armor deflection as the game computes it; see <see cref="GetArmorAbsorption"/>.</summary>
+        public static int GetDeflection(BaseUnitEntity unit) => CalculateArmor(unit)?.ResultDeflection ?? 0;
+
+        private static RuleCalculateStatsArmor CalculateArmor(BaseUnitEntity unit)
+        {
+            if (unit == null) return null;
+            try
+            {
+                return Rulebook.Trigger(new RuleCalculateStatsArmor(unit));
+            }
+            catch (Exception ex)
+            {
+                Log.Engine.Error(ex, $"[CombatAPI] Armor calculation failed for {unit.CharacterName}");
+                return null;
+            }
+        }
+
         public static float EstimateCCResistance(BaseUnitEntity target)
         {
             try
@@ -575,12 +473,7 @@ namespace CompanionAI_v3.GameInterface
 
         #region Dodge/Parry Estimation (v3.26.0)
 
-        // ─── ★ v3.26.0: Dodge/Parry 추정 → Effective Hit Chance ─────────────
 
-        /// <summary>
-        /// Dodge 확률 추정 (RuleCalculateDodgeChance 트리거)
-        /// 디컴파일 확인: 계산 전용 Rule (사이드이펙트 없음)
-        /// </summary>
         public static int EstimateDodgeChance(BaseUnitEntity target, BaseUnitEntity attacker, AbilityData ability)
         {
             try
@@ -590,13 +483,13 @@ namespace CompanionAI_v3.GameInterface
 
                 var dodgeRule = new RuleCalculateDodgeChance(
                     targetUnit,
-                    attacker,    // MechanicEntity (BaseUnitEntity 상속)
+                    attacker,
                     ability,
                     LosCalculations.CoverType.None,
                     0            // burstIndex
                 );
                 Rulebook.Trigger(dodgeRule);
-                return dodgeRule.Result;  // 0-95 (게임 자동 클램핑)
+                return dodgeRule.Result;
             }
             catch
             {
@@ -604,7 +497,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>스탯 기반 Dodge 폴백 추정</summary>
         private static int EstimateDodgeFromStats(BaseUnitEntity target, BaseUnitEntity attacker)
         {
             int targetAgi = GetStatValue(target, StatType.WarhammerAgility);
@@ -613,9 +505,6 @@ namespace CompanionAI_v3.GameInterface
             return Math.Max(0, Math.Min(95, dodge));
         }
 
-        /// <summary>
-        /// Parry 확률 추정 (근접 전용, RuleCalculateParryChance 트리거)
-        /// </summary>
         public static int EstimateParryChance(BaseUnitEntity target, BaseUnitEntity attacker, AbilityData ability)
         {
             try
@@ -642,7 +531,6 @@ namespace CompanionAI_v3.GameInterface
             }
         }
 
-        /// <summary>스탯 기반 Parry 폴백 추정</summary>
         private static int EstimateParryFromStats(BaseUnitEntity target, BaseUnitEntity attacker, AbilityData ability)
         {
             if (ability == null || !ability.IsMelee) return 0;
@@ -652,9 +540,6 @@ namespace CompanionAI_v3.GameInterface
             return Math.Max(0, Math.Min(95, parry));
         }
 
-        /// <summary>
-        /// 실질 명중률 계산 (BS × (1-Dodge) × (1-Parry))
-        /// </summary>
         private static int CalculateEffectiveHitChance(int rawHitChance, int dodgeChance, int parryChance)
         {
             float effective = rawHitChance / 100f;
@@ -667,26 +552,17 @@ namespace CompanionAI_v3.GameInterface
 
         #region Archetype Detection API (v3.28.0)
 
-        // ─── ★ v3.28.0: 유닛 아키타입 감지 ─────────────────────────────────
-        // ProgressionRoot.CareerPaths + GetPathRank()로 주 아키타입 감지
 
-        /// <summary>유닛 아키타입 열거형</summary>
         public enum UnitArchetype
         {
             Unknown, Officer, Operative, ArchMilitant,
             Soldier, Assassin, Psyker, Navigator
         }
 
-        // 아키타입 캐시 (유닛별, 전투 중 변경 없음)
         private static readonly Dictionary<string, UnitArchetype> _archetypeCache = new Dictionary<string, UnitArchetype>();
 
-        /// <summary>아키타입 캐시 클리어 (전투 시작 시)</summary>
         public static void ClearArchetypeCache() => _archetypeCache.Clear();
 
-        /// <summary>
-        /// 유닛의 주 아키타입 감지 (캐시됨)
-        /// ProgressionRoot.CareerPaths에서 가장 높은 PathRank를 가진 경로의 이름으로 판정
-        /// </summary>
         public static UnitArchetype DetectArchetype(BaseUnitEntity unit)
         {
             if (unit == null) return UnitArchetype.Unknown;
@@ -749,21 +625,13 @@ namespace CompanionAI_v3.GameInterface
         #region Chain-Trigger Weapon Detection (v3.117.30)
 
         /// <summary>
-        /// v3.117.30: Ability 의 OnHit 액션에서 chain trigger ability 검출 (component-based).
         ///
-        /// 게임 native 메커니즘 (디컴파일 검증):
         ///   AbilityData.AdditionalEffects (yields BlueprintAbilityAdditionalEffect — weapon.OnHitActions + weaponAbility.OnHitActions)
         ///   → BlueprintAbilityAdditionalEffect.OnHitActions.Actions (ActionList)
-        ///   → ContextActionCastSpell.Spell (BlueprintAbility) — 자동 트리거 ability
         ///   → BlueprintAbility.GetComponent&lt;AbilityDeliverChain&gt;() — chain delivery
         ///
-        /// 무기 예시: ArcRifleT2_Item.OnHitActions = [ContextActionCastSpell(Spell=ArcRifleT2Chain_Ability)]
-        /// 검출 시 chain 의 Radius (셀), TargetType (Enemy/Ally/Any), TargetsCount 추출.
         ///
-        /// 반환 true: chain trigger 검출. radius/targetType/maxChain 채워짐.
-        /// 반환 false: chain 없음 또는 오류.
         /// </summary>
-        // v3.117.34: chain detect 로그 throttling — ability GUID 별 1회만 출력 (이전: 매 호출마다)
         private static readonly HashSet<string> _loggedChainAbilities = new HashSet<string>();
         private static readonly HashSet<string> _loggedNonChainSpells = new HashSet<string>();
 
@@ -788,7 +656,6 @@ namespace CompanionAI_v3.GameInterface
                         var castSpell = action as ContextActionCastSpell;
                         if (castSpell?.Spell == null) continue;
 
-                        // 1. AbilityDeliverChain (Psyker ChainLightning 류)
                         var chain = castSpell.Spell.GetComponent<AbilityDeliverChain>();
                         if (chain != null)
                         {
@@ -810,7 +677,6 @@ namespace CompanionAI_v3.GameInterface
                             return true;
                         }
 
-                        // 2. v3.117.33: AbilityTargetsInPatternTrail (Arc 무기 류 — 패턴 안 모든 타겟)
                         var trail = castSpell.Spell.GetComponent<AbilityTargetsInPatternTrail>();
                         if (trail != null)
                         {
@@ -829,7 +695,6 @@ namespace CompanionAI_v3.GameInterface
                             return true;
                         }
 
-                        // 검출 실패 — *새 spell* 만 1회 진단 (회귀/신규 무기 식별용)
                         if (Main.IsDebugEnabled)
                         {
                             string spellKey = castSpell.Spell.AssetGuid?.ToString() ?? castSpell.Spell.name;
@@ -851,11 +716,6 @@ namespace CompanionAI_v3.GameInterface
             return false;
         }
 
-        /// <summary>
-        /// Warp Relay 로 릴레이되는 능력의 리다이렉트 타겟 종류. null = AbilityRedirect 컴포넌트 없음
-        /// (릴레이가 아니거나 point-AoE 방식). 게임 AbilityData.IsValidTargetForRedirect 는 이 값으로
-        /// 재조준 대상을 필터 — Enemy 면 적만, Ally 면 아군만, Any 면 무제한(아군도 타격).
-        /// </summary>
         public static TargetType? GetRelayRedirectTargetType(AbilityData ability)
         {
             try
@@ -865,32 +725,21 @@ namespace CompanionAI_v3.GameInterface
             }
             catch (Exception ex)
             {
-                // 무음 실패 금지: 기본 로그 레벨에서도 스택과 함께 남긴다. 반환 null 은 "재조준 없음"과
-                // 동일하므로, 오류가 무음으로 진단(Warp Relay friendly-fire 판정)을 오염시키지 않도록
-                // Error 로 가시화 — 진단 로그에 redirect=none 이 찍혀도 이 Error 로 오류였음을 식별 가능.
                 Log.Engine.Error(ex, $"[CombatAPI] GetRelayRedirectTargetType failed for {ability?.Name}");
                 return null;
             }
         }
 
-        /// <summary>릴레이 재조준이 적만 대상으로 하는지 (Enemy) — 그렇다면 아군 안전.</summary>
         public static bool IsRelayRedirectEnemyOnly(AbilityData ability)
             => GetRelayRedirectTargetType(ability) == TargetType.Enemy;
 
-        /// <summary>릴레이 재조준 종류 로그용 문자열 (없으면 "none/point-AoE").</summary>
         public static string GetRelayRedirectTypeName(AbilityData ability)
             => GetRelayRedirectTargetType(ability)?.ToString() ?? "none/point-AoE";
 
         /// <summary>
-        /// v3.117.30: Unit 이 친선 사격 자동 회피 (immunity) 보유 여부.
         ///
-        /// 게임 native 메커니즘 (디컴파일 검증):
-        ///   PartMechanicFeatures.AutoDodgeFriendlyFire (FeatureCountableFlag) — 친선 사격 한정
-        ///   PartMechanicFeatures.AutoDodge (FeatureCountableFlag) — 모든 공격 (강력)
         ///   FeatureCountableFlag → bool implicit cast (count > 0 = active)
         ///
-        /// 활용: AoE/chain 시뮬레이션에서 immunity 보유 ally 는 친선 사격 카운트 제외 →
-        /// AI 가 자유롭게 공격 (게임이 자동 dodge 처리).
         /// </summary>
         public static bool IsImmuneToFriendlyFire(BaseUnitEntity unit)
         {
@@ -904,20 +753,13 @@ namespace CompanionAI_v3.GameInterface
             catch { return false; }
         }
 
-        // v3.117.35: caster 에게 Arc 무기 친선 사격 면역 buff 가 있는지 검사용 GUID list.
-        //   사용자 보고: LiturgyOfInsulation_Buff (b8b7d40d3471498dbe991ee1003894ec) 가 활성 시
-        //   Arc 무기 chain 이 아군 자동 면역 처리. AI 는 이 buff 활성 시 chain check 우회 가능.
-        //   향후 다른 비슷한 buff 발견 시 list 확장.
         private static readonly HashSet<string> _arcInsulationBuffGuids = new HashSet<string>
         {
             "b8b7d40d3471498dbe991ee1003894ec",  // LiturgyOfInsulation_Buff (Adept passive)
         };
 
         /// <summary>
-        /// v3.117.35: caster 가 Arc 무기 친선 사격 면역 buff 활성 보유 여부.
         ///
-        /// 활용: chain weapon 검사 시 caster 가 Arc-insulation 보유 → 게임이 자동으로 ally chain 차단 →
-        /// AI 가 chain check skip 가능 (false positive 차단 방지).
         /// </summary>
         public static bool HasArcInsulationBuff(BaseUnitEntity caster)
         {

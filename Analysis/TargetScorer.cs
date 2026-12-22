@@ -3,53 +3,43 @@ using System.Collections.Generic;
 using System.Linq;
 using Kingmaker.EntitySystem.Entities;
 using Kingmaker.UnitLogic.Abilities;
-using Kingmaker.View.Covers;  // ★ v3.8.31: LosCalculations.CoverType
+using Kingmaker.View.Covers;  // LosCalculations.CoverType
 using CompanionAI_v3.Core;
 using CompanionAI_v3.Data;
 using CompanionAI_v3.GameInterface;
 using CompanionAI_v3.Planning.LLM;
 using CompanionAI_v3.Settings;
-using Kingmaker.Blueprints.Classes.Experience;  // ★ v3.8.49: UnitDifficultyType
-using UnityEngine;  // ★ v3.24.0: Mathf (EV 스코어링)
+using Kingmaker.Blueprints.Classes.Experience;  // UnitDifficultyType
+using UnityEngine;
 using CompanionAI_v3.Logging;
 
 namespace CompanionAI_v3.Analysis
 {
-    /// <summary>
-    /// ★ v3.1.21: 통합 타겟 스코어링 시스템
-    /// Role별 가중치를 적용하여 최적 타겟 선택
-    /// </summary>
     public static class TargetScorer
     {
         #region Weight Classes
 
-        /// <summary>
-        /// 적 타겟 스코어링 가중치
-        /// </summary>
         public class EnemyWeights
         {
-            public float HPPercent { get; set; }      // 낮은 HP 우선 (마무리)
-            public float Distance { get; set; }       // 거리 패널티/보너스
-            public float Threat { get; set; }         // 위협도 (데미지 딜러 등)
-            public float CanKill { get; set; }        // 1타 킬 가능 보너스
-            public float Hittable { get; set; }       // 현재 공격 가능 보너스
-            public float DebuffState { get; set; }    // DOT 등 디버프 상태
-            public float SpecialRole { get; set; }    // Healer/Caster 보너스
-            public float Difficulty { get; set; }      // ★ v3.8.49: 적 등급 (Boss/Elite 등) 보너스
-            public float TurnUrgency { get; set; }    // ★ v3.9.16: 턴 순서 긴급도 (곧 행동할 적 우선)
-            public float SquishyThreat { get; set; }  // Phase 4: 적이 squishy 아군 위협 시 우선 (DPS 최고, Tank 적당, Support 높음)
+            public float HPPercent { get; set; }
+            public float Distance { get; set; }
+            public float Threat { get; set; }
+            public float CanKill { get; set; }
+            public float Hittable { get; set; }
+            public float DebuffState { get; set; }
+            public float SpecialRole { get; set; }
+            public float Difficulty { get; set; }
+            public float TurnUrgency { get; set; }
+            public float SquishyThreat { get; set; }
         }
 
-        /// <summary>
-        /// 아군 타겟 스코어링 가중치 (Support용)
-        /// </summary>
         public class AllyWeights
         {
-            public float HPPercent { get; set; }      // 낮은 HP 우선 (힐 필요)
-            public float Distance { get; set; }       // 거리 패널티
+            public float HPPercent { get; set; }
+            public float Distance { get; set; }
             public float AllyRole { get; set; }       // Tank > DPS > Support
-            public float InDanger { get; set; }       // 위험 지역 보너스
-            public float MissingHP { get; set; }      // 손실 HP 양
+            public float InDanger { get; set; }
+            public float MissingHP { get; set; }
         }
 
         #endregion
@@ -70,13 +60,9 @@ namespace CompanionAI_v3.Analysis
         private const float ENEMY_TANK_PROXIMITY_BONUS = 30f;
         private const float ENEMY_CONFIRMED_KILL_BASE = 40f;
         private const float ENEMY_KILL_EFFICIENCY_RATE = 5f;
-        // Phase 2a: cap 20 → 50. 기존 cap 은 efficiency≥4 부터 모든 신호 묻어버림 (eff=4 dmg/AP 도 흔함).
-        // cap 50 = efficiency≤10 (10 dmg/AP) 까지 비례 — 고효율 단발 vs 저효율 다발 차이가 살아남.
         private const float ENEMY_KILL_EFFICIENCY_CAP = 50f;
         private const float ENEMY_MULTI_KILL_BONUS = 20f;
         private const float ENEMY_AOE_CLUSTER_BONUS = 10f;
-        // Phase 2a: Overkill 패널티 — 비싼 시퀀스가 HP 대비 과한 데미지면 자원 낭비.
-        //   ratio = TotalDamage / HP. 2x 까지는 무료 (margin), 그 이상은 (ratio-2) × RATE.
         private const float ENEMY_KILL_OVERKILL_RATE = 4f;
         private const float ENEMY_KILL_OVERKILL_CAP = 20f;
 
@@ -85,8 +71,6 @@ namespace CompanionAI_v3.Analysis
         private const float HIT_LOW_PENALTY = 15f;
         private const float HIT_HIGH_BONUS = 10f;
         private const float OPTIMAL_RANGE_BONUS = 8f;
-        // Phase 4-tune (v3.117.27): 12 → 20. Cover 적은 EV 깎는 것 외에 명시적 deprioritize.
-        //   사용자 보고: Cover 안 보스 (Kelermorph) 가 Difficulty +15 + TurnUrgency +23 으로 우선화 — Cover 신호 약함.
         private const float FULL_COVER_PENALTY = 20f;
         private const float HALF_COVER_PENALTY = 6f;
 
@@ -112,26 +96,40 @@ namespace CompanionAI_v3.Analysis
         private const float BUFF_LOW_HP_BONUS = 15f;
 
         // ── Isolation / Proximity (ScoreEnemy) ──
-        // ★ v3.110.18: Frontline centroid 제거 — 아군과 타겟의 직접 거리 기반
-        private const float TARGET_ISOLATION_THRESHOLD = 20f;  // 가장 가까운 아군이 20m+ 떨어진 타겟 = 추격 위험
+        private const float TARGET_ISOLATION_THRESHOLD = 20f;
         private const float TARGET_ISOLATION_RATE = 2f;
-        private const float TARGET_PROXIMITY_THRESHOLD = 8f;   // 가장 가까운 아군이 8m 이내 = 이미 교전 중
+        private const float TARGET_PROXIMITY_THRESHOLD = 8f;
         private const float TARGET_PROXIMITY_BONUS = 10f;
 
         // ── Reachability (Phase 2b) ──
-        //   기존: Hittable=false 면 일률 -15. 8 타일 추격 vs 50 타일 추격 동일 취급 → 시나리오 A (멀리 딸피 wisp 우선) 유발.
-        //   현재: 가용 MP 초과 = 사실상 unreachable, MP 내 추격 = ratio 비례 패널티.
-        private const float REACHABILITY_UNREACHABLE_PENALTY = 30f;  // NotHittable -15 위에 추가 → 총 -45
-        private const float REACHABILITY_CHASE_PENALTY_RATE = 20f;   // chase_ratio=1 (MP 100% 소모) → -20
+        private const float REACHABILITY_UNREACHABLE_PENALTY = 30f;
+        private const float REACHABILITY_CHASE_PENALTY_RATE = 20f;
 
         // ── SquishyThreat (Phase 4) ──
-        //   적이 squishy 아군 위협 시 우선 처치. score = squishyThreatScore × multiplier × weight.SquishyThreat.
-        //   squishyThreatScore = max over allies (threat[0~1] × vulnerability[0.5~1]) → 최대 1.0.
         private const float SQUISHY_THREAT_MULTIPLIER = 25f;
 
-        // ── Priority Target (UnitPartPriorityTarget 인스턴스 레벨 — 도발/마크/겨냥) ──
-        // ★ v3.110.21 Phase 3: 게임 UnitPartPriorityTarget이 설정한 우선 타겟에 강한 가점.
         private const float PRIORITY_TARGET_BONUS = 40f;
+
+        // ── Boss duty: comparative advantage (ScoreEnemy) ──
+        // Score swing per unit of (relEff - pivot); relEff = damage vs boss / best damage vs lower-tier enemies.
+        private const float BOSS_DUTY_WEIGHT = 60f;
+        // relEff at which the boss and the adds are equally good targets; above it the boss is favoured.
+        private const float BOSS_DUTY_PIVOT = 0.7f;
+        // relEff is clamped so one extreme ratio cannot dominate the rest of the score.
+        private const float BOSS_DUTY_MAX_REL_EFF = 1.5f;
+
+        // ── Feed denial (ScoreEnemy) ──
+        // Bonus (x P(kill)) for killing a unit that an enemy feeder could otherwise devour.
+        private const float FEED_DENY_KILL_BONUS = 30f;
+        // Devour's target condition in the prologue boss brain: allies at or below 70% HP become food.
+        private const float FEED_HP_THRESHOLD = 70f;
+        // Penalty for wounding a healthy unit into feeder range without killing it.
+        private const float FEED_RISK_PENALTY = 25f;
+        // Flat pull toward any unit a living feeder could devour: each meal heals the feeder far more than one
+        // attack on it deals, so emptying its larder comes first for everyone but the tank holding it.
+        private const float FEED_LARDER_BONUS = 25f;
+        // Push away from a feeder that still has food, for the same reason.
+        private const float FEEDER_HAS_FOOD_PENALTY = 40f;
 
         // ── Difficulty (ScoreEnemy) ──
         private const float DIFFICULTY_ELITE = 8f;
@@ -144,32 +142,20 @@ namespace CompanionAI_v3.Analysis
 
         #endregion
 
-        #region LLM Advisor Context (★ Phase 4)
+        #region LLM Advisor Context (Phase 4)
 
-        /// <summary>
-        /// ★ Phase 4: 현재 스코어링 중인 유닛의 TurnState.
-        /// ScoreEnemy()가 LLM Advisor 가중치를 읽기 위해 사용.
-        /// Plan 생성 전 SetActiveTurnState()로 설정, 완료 후 ClearActiveTurnState()로 해제.
-        /// 동기 호출 경로에서만 사용 (동시성 문제 없음).
-        /// </summary>
         private static TurnState _activeTurnState;
 
-        /// <summary>★ Phase 4: 스코어링 시작 전 TurnState 설정</summary>
         public static void SetActiveTurnState(TurnState turnState)
         {
             _activeTurnState = turnState;
         }
 
-        /// <summary>★ Phase 4: 스코어링 완료 후 TurnState 해제</summary>
         public static void ClearActiveTurnState()
         {
             _activeTurnState = null;
         }
 
-        /// <summary>
-        /// ★ LLM-as-Scorer: 현재 활성 TurnState에서 ScorerWeights 조회.
-        /// UtilityScorer 등 외부에서 LLM 가중치를 읽기 위한 헬퍼.
-        /// </summary>
         public static ScorerWeights GetActiveScorerWeights()
         {
             return _activeTurnState?.GetContext<ScorerWeights>(StrategicContextKeys.LLM_ScorerWeights, null);
@@ -179,60 +165,55 @@ namespace CompanionAI_v3.Analysis
 
         #region Role-based Weight Presets
 
-        // DPS: 약한 적 우선, 1타 킬 최우선
         public static readonly EnemyWeights DPSWeights = new EnemyWeights
         {
-            HPPercent = 0.8f,     // 높음 - 마무리 중시
-            Distance = 0.3f,      // 낮음 - 이동 OK
-            Threat = 0.5f,        // 중간
-            CanKill = 1.5f,       // 매우 높음 - 1타 킬 최우선
-            Hittable = 0.6f,      // 중간
-            DebuffState = 0.7f,   // 높음 - DOT 콤보
-            SpecialRole = 0.5f,   // 중간
-            Difficulty = 0.6f,    // ★ v3.8.49: 중간 - 보스 공격하되 킬 가능한 졸개 우선
-            TurnUrgency = 1.5f,  // Phase 2a: 0.6 → 1.5. 기존 0.6 은 ActedThisRound -10 × 0.6 = -6 으로
-                                 //   KillBonus +40+ 압도 못함. 1.5 로 ±15~37 신호화 → 시나리오 C (이미 행동 끝낸 딸피) 후순위.
-            SquishyThreat = 1.2f // Phase 4: 높음 - DPS 는 squishy 보호 위해 위협 적 우선 처치 (시나리오 B)
+            HPPercent = 0.8f,
+            Distance = 0.3f,
+            Threat = 0.5f,
+            CanKill = 1.5f,
+            Hittable = 0.6f,
+            DebuffState = 0.7f,
+            SpecialRole = 0.5f,
+            Difficulty = 0.6f,
+            TurnUrgency = 1.5f,
+            SquishyThreat = 1.2f
         };
 
-        // Tank: 가까운 적 우선, 거리 중시
         public static readonly EnemyWeights TankWeights = new EnemyWeights
         {
-            HPPercent = 0.3f,     // 낮음 - 마무리보다 접근
-            Distance = 1.0f,      // 매우 높음 - 가까운 적 우선
-            Threat = 0.8f,        // 높음 - 위협 제거
-            CanKill = 0.4f,       // 낮음 - 킬보다 어그로
-            Hittable = 0.8f,      // 높음 - 바로 공격 가능
-            DebuffState = 0.2f,   // 낮음
-            SpecialRole = 0.3f,   // 낮음
-            Difficulty = 1.0f,    // ★ v3.8.49: 매우 높음 - 보스 어그로/교전 최우선
-            TurnUrgency = 0.3f,  // ★ v3.9.16: 낮음 - 탱크는 근접 우선, 턴 순서 덜 중요
-            SquishyThreat = 0.5f // Phase 4: 중간 - 탱크는 어그로/교전 우선이지만 squishy 보호도 역할
+            HPPercent = 0.3f,
+            Distance = 1.0f,
+            Threat = 0.8f,
+            CanKill = 0.4f,
+            Hittable = 0.8f,
+            DebuffState = 0.2f,
+            SpecialRole = 0.3f,
+            Difficulty = 1.0f,
+            TurnUrgency = 0.3f,
+            SquishyThreat = 0.5f
         };
 
-        // Support: 안전한 공격, 위협 제거
         public static readonly EnemyWeights SupportWeights = new EnemyWeights
         {
-            HPPercent = 0.5f,     // 중간
-            Distance = 0.2f,      // 낮음 - 원거리 공격
-            Threat = 1.0f,        // 매우 높음 - 위협 제거 우선
-            CanKill = 0.6f,       // 중간
-            Hittable = 1.0f,      // 매우 높음 - 이동 없이 공격
-            DebuffState = 0.8f,   // 높음 - 디버프 활용
-            SpecialRole = 0.9f,   // 높음 - Healer/Caster 우선
-            Difficulty = 0.8f,    // ★ v3.8.49: 높음 - 보스에 디버프/CC 집중
-            TurnUrgency = 0.8f,  // ★ v3.9.16: 높음 - CC 타이밍 중요 (곧 행동할 적 CC 우선)
-            SquishyThreat = 1.5f // Phase 4: 매우 높음 - Support 가 squishy 보호 의식 가장 강해야 (CC/디버프로 위협 차단)
+            HPPercent = 0.5f,
+            Distance = 0.2f,
+            Threat = 1.0f,
+            CanKill = 0.6f,
+            Hittable = 1.0f,
+            DebuffState = 0.8f,
+            SpecialRole = 0.9f,
+            Difficulty = 0.8f,
+            TurnUrgency = 0.8f,
+            SquishyThreat = 1.5f
         };
 
-        // Support 아군 타겟 가중치
         public static readonly AllyWeights SupportAllyWeights = new AllyWeights
         {
-            HPPercent = 1.0f,     // 매우 높음 - 낮은 HP 우선 힐
-            Distance = 0.3f,      // 낮음 - 거리 무시 (힐 사거리 김)
-            AllyRole = 0.8f,      // 높음 - Tank > DPS
-            InDanger = 0.9f,      // 높음 - 위험 지역 우선
-            MissingHP = 0.7f      // 높음 - 손실량 많을수록 우선
+            HPPercent = 1.0f,
+            Distance = 0.3f,
+            AllyRole = 0.8f,
+            InDanger = 0.9f,
+            MissingHP = 0.7f
         };
 
         #endregion
@@ -240,14 +221,7 @@ namespace CompanionAI_v3.Analysis
         #region Enemy Scoring
 
         /// <summary>
-        /// 킬 보너스 계수 — CharacterSettings.FinishLowHPEnemies(기본 true)가 꺼지면 축소.
-        /// 켜짐(기본) = 1.0 로 기존 동작과 완전 동일. 꺼짐 = SC.KillPriorityDisabledMultiplier.
         ///
-        /// 왜 필요한가: 킬 보너스(1타킬 60 / 킬시퀀스 40~90)는 위협도 보너스(최대 30)를 압도한다.
-        /// 체력이 큰 보스는 한 턴에 죽일 수 없어 이 보너스를 구조적으로 받지 못하므로,
-        /// 마무리 가능한 잡몹이 하나라도 있으면 항상 그쪽이 선택된다("보스를 피한다"는 사용자 체감).
-        /// 이 계수를 낮추면 킬 보너스가 위협도와 같은 급이 되어 둘이 실제로 경쟁한다.
-        /// 1타킬·킬시퀀스 두 경로가 반드시 같은 계수를 써야 하므로 헬퍼로 단일화.
         /// </summary>
         private static float GetKillPriorityFactor(Situation situation)
         {
@@ -255,9 +229,6 @@ namespace CompanionAI_v3.Analysis
             return finishLowHP ? 1f : SC.KillPriorityDisabledMultiplier;
         }
 
-        /// <summary>
-        /// Role 기반 적 타겟 점수 계산
-        /// </summary>
         public static float ScoreEnemy(
             BaseUnitEntity target,
             Situation situation,
@@ -271,11 +242,10 @@ namespace CompanionAI_v3.Analysis
             }
             catch { }
 
-            // ★ v3.40.6: 데미지 면역 타겟은 공격 무의미 — 매우 낮은 점수
-            if (CombatAPI.IsTargetImmuneToDamage(target, situation.Unit))
+            if (CombatAPI.IsTargetOffLimits(target, situation.Unit))
             {
-                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: IMMUNE to attacker's damage type — deprioritized");
-                return UtilityScorer.SCORE_IMPOSSIBLE + 10f; // 죽은 적보다는 높지만 거의 선택 안 됨
+                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: off limits (damage-immune or held back) — deprioritized");
+                return UtilityScorer.SCORE_IMPOSSIBLE + 10f;
             }
 
             var weights = GetEnemyWeights(role);
@@ -283,23 +253,18 @@ namespace CompanionAI_v3.Analysis
 
             try
             {
-                // 1. HP% 점수 (낮을수록 높음)
                 float hpPercent = CombatCache.GetHPPercent(target);
                 float hpScore = (100f - hpPercent) * 0.5f;  // 0~50
                 score += hpScore * weights.HPPercent;
 
-                // 2. 거리 점수 (가까울수록 좋음, but Role별 차이)
-                // ★ v3.5.29: 캐시된 거리 사용
                 float distance = CombatCache.GetDistance(situation.Unit, target);
-                float distanceScore = -distance * 2f;  // 거리 패널티
+                float distanceScore = -distance * 2f;
 
-                // Tank는 근접 보너스
                 if (role == AIRole.Tank && distance <= SC.ThreatProximity)
                     distanceScore += ENEMY_TANK_PROXIMITY_BONUS;
 
                 score += distanceScore * weights.Distance;
 
-                // 3. 1타 킬 가능성 (최우선)
                 if (situation.PrimaryAttack != null)
                 {
                     if (CombatAPI.CanKillInOneHit(situation.PrimaryAttack, target))
@@ -308,13 +273,10 @@ namespace CompanionAI_v3.Analysis
                     }
                 }
 
-                // 4. 위협도 평가
                 float threat = EvaluateThreat(target, situation);
                 score += threat * ENEMY_THREAT_MULTIPLIER * weights.Threat;
 
-                // 4b. Phase 4 SquishyThreat — 적이 squishy 아군 위협 시 우선 처치.
                 //   GetSquishyThreatScore = max over allies (next-turn-threat × vulnerability) ∈ [0, 1]
-                //   Multiplier 25 = 풀 위협 (threat=1, vuln=1) 시 +25 × weight.
                 //   DPS=1.2 → +30, Tank=0.5 → +12.5, Support=1.5 → +37.5.
                 if (situation.TargetingMap != null)
                 {
@@ -331,14 +293,12 @@ namespace CompanionAI_v3.Analysis
                     }
                 }
 
-                // 5. Hittable 여부
                 bool isHittable = situation.HittableEnemies?.Contains(target) ?? false;
                 if (isHittable)
                     score += ENEMY_HITTABLE_BONUS * weights.Hittable;
                 else
                     score -= ENEMY_NOT_HITTABLE_PENALTY;
 
-                // 5b. Phase 2b — Reachability path-cost. Hittable=false 인 적의 추격 비용 차별화.
                 if (!isHittable && situation.PrimaryAttack != null && situation.CurrentMP > 0)
                 {
                     float distanceTiles = CombatCache.GetDistanceInTiles(situation.Unit, target);
@@ -361,48 +321,38 @@ namespace CompanionAI_v3.Analysis
                     }
                 }
 
-                // 6. 디버프 상태 (DOT 등)
                 if (HasHarmfulDebuff(target))
                 {
                     score += ENEMY_DEBUFF_BONUS * weights.DebuffState;
                 }
 
-                // ★ v3.24.0: Expected Damage Value (EV) 스코어링
-                // 이전: 이산적 hit threshold (-25/-15/+10) + 별도 damage
-                // 변경: hitChance × EstimateDamage / targetHP → 연속 커브 (확률적 기대값)
-                // Phase 4-tune (v3.117.27): evEffectivenessMultiplier 노출 — Difficulty/TurnUrgency 보너스 가중에 사용.
-                //   효과 없는 (사거리 ↑/Cover/저데미지) 적의 Difficulty/Urgency 가산 무력화.
-                float evEffectivenessMultiplier = 1.0f;  // 기본 1.0 (PrimaryAttack 없으면 unaffected)
-                if (situation.PrimaryAttack != null)
+                float evEffectivenessMultiplier = 1.0f;
+                var bestAttack = GetBestAttack(situation, target);
+                if (bestAttack != null)
                 {
-                    var hitInfo = CombatCache.GetHitChance(situation.PrimaryAttack, situation.Unit, target);
+                    float expectedDamage = bestAttack.ExpectedDamage;
+                    float evTargetHP = CombatAPI.GetActualHP(target);
+                    float evRatio = expectedDamage / Mathf.Max(evTargetHP, 1f);
+
+                    // evRatio 0    → multiplier 0 (useless to attack)
+                    // evRatio 0.25 → multiplier 0.5
+                    // evRatio 0.5+ → multiplier 1.0 (full bonus)
+                    evEffectivenessMultiplier = Math.Min(1.0f, evRatio * 2f);
+
+                    float evScore = CurvePresets.ExpectedDamageRatio.Evaluate(evRatio);
+                    score += evScore;
+                    if (Main.IsDebugEnabled)
+                        Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: EV={expectedDamage:F0} ({bestAttack.Ability.Name} hit{bestAttack.HitFraction * 100f:F0}%×dmg{bestAttack.Damage:F0}), ratio={evRatio:F2}, score={evScore:F1}");
+
+                    var hitInfo = bestAttack.HitInfo;
                     if (hitInfo != null)
                     {
-                        // EV 기반 연속 스코어링 (hit threshold 대체)
-                        float estimatedDmgForEV = CombatAPI.EstimateDamage(situation.PrimaryAttack, target);
-                        float hitFraction = hitInfo.HitChance / 100f;
-                        float expectedDamage = hitFraction * estimatedDmgForEV;
-                        float evTargetHP = CombatAPI.GetActualHP(target);
-                        float evRatio = expectedDamage / Mathf.Max(evTargetHP, 1f);
-
-                        // evRatio 0    → multiplier 0 (useless to attack)
-                        // evRatio 0.25 → multiplier 0.5
-                        // evRatio 0.5+ → multiplier 1.0 (full bonus)
-                        evEffectivenessMultiplier = Math.Min(1.0f, evRatio * 2f);
-
-                        float evScore = CurvePresets.ExpectedDamageRatio.Evaluate(evRatio);
-                        score += evScore;
-                        if (Main.IsDebugEnabled)
-                            Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: EV={expectedDamage:F0} (hit{hitInfo.HitChance}%×dmg{estimatedDmgForEV:F0}), ratio={evRatio:F2}, score={evScore:F1}");
-
-                        // 최적 거리 보너스 (DistanceFactor >= 1.0) — 포지셔닝 시그널, EV와 독립
                         if (hitInfo.IsInOptimalRange)
                         {
                             score += OPTIMAL_RANGE_BONUS;
                             Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{OPTIMAL_RANGE_BONUS} optimal range");
                         }
 
-                        // 엄폐 페널티 — 포지셔닝 시그널, EV와 독립
                         if (hitInfo.CoverType == LosCalculations.CoverType.Full)
                         {
                             score -= FULL_COVER_PENALTY;
@@ -413,20 +363,14 @@ namespace CompanionAI_v3.Analysis
                             score -= HALF_COVER_PENALTY;
                         }
                     }
-                }
 
-                // ★ v3.24.0: 극저 데미지 감지 (방어구 관통 불가 타겟 회피)
-                if (situation.PrimaryAttack != null)
-                {
-                    float estimatedDmg = CombatAPI.EstimateDamage(situation.PrimaryAttack, target);
-                    if (estimatedDmg < SC.LowDamageThreshold)
+                    if (bestAttack.Damage < SC.LowDamageThreshold)
                     {
                         score -= SC.LowDamagePenalty;
-                        Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{SC.LowDamagePenalty:F0} low damage ({estimatedDmg:F0} estimated)");
+                        Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{SC.LowDamagePenalty:F0} low damage ({bestAttack.Damage:F0} estimated)");
                     }
                 }
 
-                // ★ v3.28.0: 플랭킹 보너스 — 현재 위치에서 적의 후방/측면 공격 가능 시
                 {
                     float flankBonus = CombatAPI.GetFlankingBonus(target, situation.Unit.Position);
                     if (flankBonus > 0f)
@@ -438,22 +382,17 @@ namespace CompanionAI_v3.Analysis
                     }
                 }
 
-                // 7. 특수 역할 (Healer/Caster)
                 if (IsHealer(target))
                     score += ENEMY_HEALER_BONUS * weights.SpecialRole;
                 if (IsCaster(target))
                     score += ENEMY_CASTER_BONUS * weights.SpecialRole;
 
-                // ★ v3.2.15: TeamBlackboard SharedTarget 보너스 (팀 집중 공격)
-                if (TeamBlackboard.Instance.SharedTarget == target)
+                if (TeamBlackboard.Instance.SharedTarget == target && !ConflictsWithBossDuty(target, situation, role))
                 {
                     score += ENEMY_SHARED_TARGET_BONUS;
                     Log.Analysis.Debug($"[TargetScorer] +{ENEMY_SHARED_TARGET_BONUS} SharedTarget: {target.CharacterName}");
                 }
 
-                // ★ v3.8.46: Target Inertia (타겟 관성)
-                // 이전 턴에 공격한 타겟에 보너스 → 동일 타겟 집중 공격 유도
-                // Inertia(+20) < SharedTarget(+50) → 팀 협동이 항상 우선
                 var previousTarget = TeamBlackboard.Instance.GetPreviousTarget(situation.Unit?.UniqueId);
                 if (previousTarget != null && previousTarget == target)
                 {
@@ -462,26 +401,18 @@ namespace CompanionAI_v3.Analysis
                     Log.Analysis.Debug($"[TargetScorer] +{inertiaBonus:F0} Inertia: {target.CharacterName}");
                 }
 
-                // ★ v3.2.15: 아군이 타겟팅 중인 적 보너스 (화력 집중)
                 int alliesTargeting = TeamBlackboard.Instance.CountAlliesTargeting(target);
                 if (alliesTargeting > 0)
                 {
                     score += alliesTargeting * ENEMY_ALLIES_TARGETING_BONUS;
                 }
 
-                // ★ v3.110.21 Phase 3: 인스턴스 레벨 우선 타겟 체크 (도발/마크/겨냥).
-                // UnitPartPriorityTarget에 설정된 타겟이면 강한 우선순위 가점.
-                // 게임 상에서 특정 능력이 "이 적을 쳐라"를 명시한 상태라 최우선 반영.
                 if (CombatAPI.IsPriorityTargetFor(target, situation.Unit))
                 {
                     score += PRIORITY_TARGET_BONUS;
                     Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{PRIORITY_TARGET_BONUS:F0} priority target (taunted/marked)");
                 }
 
-                // ★ v3.110.18: Frontline centroid 제거 — 타겟-아군 직접 거리로 고립/근접 판정
-                //   타겟에서 가장 가까운 아군까지 거리로:
-                //   - 20m+ → 추격 시 고립 위험 (페널티)
-                //   - 8m 이내 → 이미 아군과 교전 중 (우선순위 보너스)
                 if (situation.Allies != null && situation.Allies.Count > 0)
                 {
                     float minAllyDistToTarget = float.MaxValue;
@@ -504,9 +435,6 @@ namespace CompanionAI_v3.Analysis
                     }
                 }
 
-                // ★ v3.8.49: 적 등급(DifficultyType) 기반 전략적 중요도
-                // 게임 디자이너의 공식 난도 분류 (Swarm~ChapterBoss)를 활용
-                // EvaluateThreat(행동 기반)와 분리 — 게임 분류 기반 독립 요소
                 var difficultyType = CombatAPI.GetDifficultyType(target);
                 float difficultyScore = 0f;
                 switch (difficultyType)
@@ -515,36 +443,28 @@ namespace CompanionAI_v3.Analysis
                     case UnitDifficultyType.MiniBoss:    difficultyScore = DIFFICULTY_MINIBOSS;     break;
                     case UnitDifficultyType.Boss:        difficultyScore = DIFFICULTY_BOSS;         break;
                     case UnitDifficultyType.ChapterBoss: difficultyScore = DIFFICULTY_CHAPTER_BOSS; break;
-                    // Swarm/Common/Hard = 0 (기본 적)
                 }
                 if (difficultyScore > 0f)
                 {
-                    // Phase 4-tune (v3.117.27): EV-scaled — 효과 없는 보스에게 풀 보너스 주는 문제 해결.
-                    //   Cover 안 보스 (EV=0.01) = 보너스 ~0. 확정 킬 가능 보스 (EV=0.5+) = 풀 보너스.
                     float bonus = difficultyScore * weights.Difficulty * evEffectivenessMultiplier;
                     score += bonus;
                     Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{bonus:F0} difficulty ({difficultyType}, eff={evEffectivenessMultiplier:F2})");
                 }
 
-                // ★ v3.2.30: 킬 시뮬레이터 확정 킬 보너스 (설정으로 토글 가능)
+                if (!IsTankFor(situation, role))
+                    score += ScoreBossDuty(target, situation, difficultyType, bestAttack);
+
                 bool useKillSimulator = situation.CharacterSettings?.UseKillSimulator ?? true;
+                KillSimulator.KillSequence confirmedKill = null;
                 if (useKillSimulator)
                 {
                     var killSequence = KillSimulator.FindKillSequence(situation, target);
                     if (killSequence != null && killSequence.IsConfirmedKill)
                     {
-                        // ★ v3.117.0 Phase D: KillProbability 가중 — 낮은 명중률로 "이론상 킬" 인 시퀀스는 보너스 페널티
-                        //   기존: 명중률 무관 baseBonus 풀가산 → 25% 명중률 자리도 100% 자리와 동일 점수
-                        //   현재: bonus *= killProb. 0.85 이상 (IsHighProbabilityKill) 은 사실상 풀보너스 유지
-                        // ★ v3.117.1 Phase D 보정: floor 0.10 → 0.02. 인게임 검증에서 P=0.01 인데 bonus 86 (baseBonus*0.10)
-                        //   가산되는 케이스 발견. 0.10 은 너무 관대 — "거의 못 맞춤" 도 10% 가산.
-                        //   0.02 = 2% — 진짜 0 만 막고 그 외는 거의 비례.
                         float pKill = Math.Max(0.02f, killSequence.KillProbability);
                         float baseBonus = ENEMY_CONFIRMED_KILL_BASE + Math.Min(killSequence.Efficiency * ENEMY_KILL_EFFICIENCY_RATE, ENEMY_KILL_EFFICIENCY_CAP);
                         float killBonus = baseBonus * pKill * GetKillPriorityFactor(situation);
 
-                        // Phase 2a: Overkill 패널티 — 비싼 시퀀스 (>1 AP) 가 HP 대비 과한 데미지면 자원 낭비.
-                        //   1AP 단발은 cheap 이라 overkill 도 OK. 다발/특수 ability 는 신중.
                         if (killSequence.APCost > 1f)
                         {
                             float currentHP = (float)Math.Max(target.HitPointsLeft, 1L);
@@ -558,8 +478,6 @@ namespace CompanionAI_v3.Analysis
                             }
                         }
 
-                        // ★ v3.5.83: AOE 다중 킬 보너스
-                        // AOE 1능력으로 킬 가능하면, 패턴 내 다른 적까지 동시 킬 가능성 평가
                         if (killSequence.Abilities.Count == 1 && AbilityDatabase.IsAoE(killSequence.Abilities[0]))
                         {
                             var aoeAbility = killSequence.Abilities[0];
@@ -572,7 +490,6 @@ namespace CompanionAI_v3.Analysis
                             int additionalTargets = Math.Max(0, totalInPattern - 1);
                             if (additionalTargets > 0)
                             {
-                                // 추가 킬당 +20점 보너스
                                 float multiKillBonus = additionalTargets * ENEMY_MULTI_KILL_BONUS;
                                 killBonus += multiKillBonus;
                                 Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{multiKillBonus:F0} AOE multi-kill ({additionalTargets} additional targets)");
@@ -580,13 +497,13 @@ namespace CompanionAI_v3.Analysis
                         }
 
                         score += killBonus;
+                        confirmedKill = killSequence;
                         Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{killBonus:F0} ConfirmedKill ({killSequence.Abilities.Count} abilities, {killSequence.TotalDamage:F0} dmg, P(kill)={killSequence.KillProbability:F2})");
                     }
                 }
 
-                // ★ v3.5.84: AOE 클러스터 보너스 (KillSimulator와 동일 방식)
-                // 타겟 선택 시 AOE 가치 반영 - 클러스터 중심 타겟 우선
-                // ★ 수정: IsAoE() 체크 대신 CountEnemiesInPattern 결과로 판단 (점사 사격 등 포함)
+                score += ScoreFeedDenial(target, situation, role, hpPercent, confirmedKill, bestAttack);
+
                 float aoeClusterBonus = 0f;
                 int availableAttackCount = situation.AvailableAttacks?.Count ?? 0;
 
@@ -594,32 +511,50 @@ namespace CompanionAI_v3.Analysis
                 {
                     foreach (var attack in situation.AvailableAttacks)
                     {
-                        // ★ v3.5.84: 게임 API로 직접 패턴 체크 (IsAoE() 대신)
                         int enemiesInPattern = CombatAPI.CountEnemiesInPattern(
                             attack,
                             target.Position,
                             situation.Unit.Position,
                             situation.Enemies);
 
-                        // 2명 이상 맞추면 AOE로 간주
                         if (enemiesInPattern < 2) continue;
 
                         Log.Analysis.Debug($"[TargetScorer] AOE: {attack.Name} -> {target.CharacterName}: {enemiesInPattern} enemies in pattern");
 
                         int additionalEnemies = enemiesInPattern - 1;
-                        float attackAoEBonus = additionalEnemies * ENEMY_AOE_CLUSTER_BONUS;  // 타겟 선택용 보너스
+                        float attackAoEBonus = additionalEnemies * ENEMY_AOE_CLUSTER_BONUS;
 
                         if (attackAoEBonus > aoeClusterBonus)
                             aoeClusterBonus = attackAoEBonus;
                     }
                 }
+                // Extra enemies the game would hit too: the rest of a line's path, or a contour effect such as
+                // Thunderous Echo around the target.
+                if (bestAttack != null)
+                {
+                    var echo = ContourEchoPredictor.Predict(bestAttack.Ability, situation.Unit.Position, situation.Unit, target);
+                    int extra = 0;
+                    if (echo.Valid && !echo.TargetBlocked)
+                    {
+                        // Held-back enemies (a feeder with food) are not worth hitting, so they add nothing.
+                        foreach (var e in echo.ExtraEnemies)
+                            if (!CombatAPI.IsTargetOffLimits(e, situation.Unit)) extra++;
+                    }
+                    if (extra > 0)
+                    {
+                        float echoBonus = extra * ENEMY_AOE_CLUSTER_BONUS;
+                        if (Main.IsDebugEnabled)
+                            Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: {bestAttack.Ability.Name} also hits {extra} more enemies (+{echoBonus:F0} if best)");
+                        if (echoBonus > aoeClusterBonus) aoeClusterBonus = echoBonus;
+                    }
+                }
+
                 if (aoeClusterBonus > 0f)
                 {
                     score += aoeClusterBonus;
                     Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{aoeClusterBonus:F0} AOE cluster bonus");
                 }
 
-                // ★ v3.9.16: 턴 순서 긴급도 — 곧 행동할 적 우선, 이미 행동한 적 후순위
                 float turnUrgency = GetTurnUrgencyScore(target, situation.Unit);
                 if (Math.Abs(turnUrgency) > 0.01f)
                 {
@@ -628,13 +563,11 @@ namespace CompanionAI_v3.Analysis
                         Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: {turnUrgency * weights.TurnUrgency:+0;-0} turn urgency");
                 }
 
-                // ★ LLM-as-Scorer: ScorerWeights 기반 가중치 적용
                 if (_activeTurnState != null)
                 {
                     var scorerWeights = _activeTurnState.GetContext<ScorerWeights>(StrategicContextKeys.LLM_ScorerWeights, null);
                     if (scorerWeights != null)
                     {
-                        // 집중 공격 대상 배율 (PriorityTarget 인덱스 → UniqueId 매칭)
                         if (scorerWeights.PriorityTarget >= 0)
                         {
                             var enemies = situation.Enemies;
@@ -650,7 +583,6 @@ namespace CompanionAI_v3.Analysis
                             }
                         }
 
-                        // AoE 가중치 — AoE 클러스터 보너스 증폭
                         if (scorerWeights.AoEWeight > 1.01f && aoeClusterBonus > 0f)
                         {
                             float aoeAmplify = aoeClusterBonus * (scorerWeights.AoEWeight - 1f);
@@ -669,9 +601,238 @@ namespace CompanionAI_v3.Analysis
             return score;
         }
 
+        #region Best Attack / Boss Duty / Feed Denial
+
+        public sealed class BestAttackEstimate
+        {
+            public AbilityData Ability;
+            public CombatAPI.HitChanceInfo HitInfo;
+            public float HitFraction;
+            public float Damage;
+            public float ExpectedDamage => HitFraction * Damage;
+        }
+
+        public static BestAttackEstimate GetBestAttack(Situation situation, BaseUnitEntity target)
+        {
+            if (situation == null || target == null) return null;
+            if (situation.BestAttackByTarget.TryGetValue(target, out var cached)) return cached;
+
+            BestAttackEstimate best = null;
+            var attacks = situation.AvailableAttacks;
+            if (attacks != null)
+            {
+                foreach (var attack in attacks)
+                {
+                    var estimate = EstimateAttack(attack, situation.Unit, target);
+                    if (estimate != null && (best == null || estimate.ExpectedDamage > best.ExpectedDamage))
+                        best = estimate;
+                }
+            }
+
+            situation.BestAttackByTarget[target] = best;
+            return best;
+        }
+
+        private static BestAttackEstimate EstimateAttack(AbilityData attack, BaseUnitEntity caster, BaseUnitEntity target)
+        {
+            if (attack == null) return null;
+
+            try
+            {
+                if (attack.Blueprint?.CanTargetEnemies != true) return null;
+                if (CombatAPI.IsPointTargetAbility(attack) || AbilityDatabase.IsDangerousAoE(attack)) return null;
+
+                CombatAPI.HitChanceInfo hitInfo = null;
+                float hitFraction = 1f;
+                if (attack.Weapon != null)
+                {
+                    hitInfo = CombatCache.GetHitChance(attack, caster, target);
+                    if (hitInfo == null) return null;
+                    hitFraction = hitInfo.HitChance / 100f;
+                }
+
+                return new BestAttackEstimate
+                {
+                    Ability = attack,
+                    HitInfo = hitInfo,
+                    HitFraction = hitFraction,
+                    Damage = CombatAPI.EstimateDamage(attack, target)
+                };
+            }
+            catch (Exception ex)
+            {
+                Log.Analysis.Error(ex, $"[TargetScorer] EstimateAttack failed for {attack.Name}");
+                return null;
+            }
+        }
+
+        private static float ScoreBossDuty(BaseUnitEntity target, Situation situation,
+            UnitDifficultyType difficultyType, BestAttackEstimate bestAttack)
+        {
+            if (difficultyType < UnitDifficultyType.MiniBoss) return 0f;
+            if (bestAttack == null || situation.Enemies == null) return 0f;
+
+            float bestVsHittable = 0f;
+            float bestVsAny = 0f;
+            bool anyLower = false;
+            bool anyLowerHittable = false;
+            foreach (var enemy in situation.Enemies)
+            {
+                if (enemy == null || enemy == target || enemy.LifeState?.IsDead == true) continue;
+                if (CombatAPI.GetDifficultyType(enemy) >= difficultyType) continue;
+
+                anyLower = true;
+                float expected = GetBestAttack(situation, enemy)?.ExpectedDamage ?? 0f;
+                if (expected > bestVsAny) bestVsAny = expected;
+                if (situation.HittableEnemies?.Contains(enemy) != true) continue;
+
+                anyLowerHittable = true;
+                if (expected > bestVsHittable) bestVsHittable = expected;
+            }
+
+            if (!anyLower) return 0f;
+            float reference = anyLowerHittable ? bestVsHittable : bestVsAny;
+            if (reference <= 0f) return 0f;
+
+            float relEff = Mathf.Clamp(bestAttack.ExpectedDamage / reference, 0f, BOSS_DUTY_MAX_REL_EFF);
+            float bonus = BOSS_DUTY_WEIGHT * (relEff - BOSS_DUTY_PIVOT);
+            if (Main.IsDebugEnabled)
+                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: {bonus:+0;-0} boss duty ({difficultyType}, relEff={relEff:F2} = {bestAttack.ExpectedDamage:F0}/{reference:F0})");
+            return bonus;
+        }
+
         /// <summary>
-        /// Role별 가중치 반환
+        /// True when the team's shared target is on the wrong side of this unit's boss duty: an add for a unit whose
+        /// damage belongs on the boss, or the boss for a unit whose damage the boss's defences shred. Without this the
+        /// flat shared-target bonus pulls the whole team onto whatever most of it picked, undoing the split.
+        /// Only the top-tier boss and enemies below it are judged; a lesser boss next to a bigger one is left alone.
         /// </summary>
+        public static bool ConflictsWithBossDuty(BaseUnitEntity target, Situation situation, AIRole role)
+        {
+            if (target == null || situation?.Enemies == null || IsTankFor(situation, role)) return false;
+            if (IsFeederWithFood(target, situation)) return true;
+
+            BaseUnitEntity boss = null;
+            var bossTier = UnitDifficultyType.MiniBoss;
+            foreach (var enemy in situation.Enemies)
+            {
+                if (enemy == null || enemy.LifeState?.IsDead == true) continue;
+                var tier = CombatAPI.GetDifficultyType(enemy);
+                if (tier < bossTier || (boss != null && tier == bossTier)) continue;
+                boss = enemy;
+                bossTier = tier;
+            }
+            if (boss == null) return false;
+
+            var targetTier = CombatAPI.GetDifficultyType(target);
+            if (target != boss && targetTier >= bossTier) return false;
+
+            float duty = ScoreBossDuty(boss, situation, bossTier, GetBestAttack(situation, boss));
+            return target == boss ? duty < 0f : duty > 0f;
+        }
+
+
+        /// <summary>
+        /// True for the unit's real role as well as the role it is scored under: SituationAnalyzer scores an Auto unit
+        /// as DPS, which would otherwise send an auto-detected tank off the boss it is holding.
+        /// </summary>
+        private static bool IsTankFor(Situation situation, AIRole role)
+        {
+            return role == AIRole.Tank || RoleTuning.GetEffectiveRole(situation?.Unit) == AIRole.Tank;
+        }
+
+        // Per attacker (UniqueId): feeders it is held back from, as of its latest analysis.
+        private static readonly Dictionary<string, HashSet<BaseUnitEntity>> _heldBack = new Dictionary<string, HashSet<BaseUnitEntity>>();
+
+        /// <summary>
+        /// Works out which feeders this unit must leave alone: a feeder that can still devour an ally is off limits to
+        /// everyone but the tank holding it, so the rest clear its larder first instead of trading blows with it (a
+        /// fragile melee DPS dies there, and every meal heals it more than one attack deals). Called by
+        /// SituationAnalyzer as soon as the enemy list is known, on every analysis, so it follows adds dying mid-turn.
+        /// </summary>
+        public static void RefreshFeedHoldBack(Situation situation)
+        {
+            string key = situation?.Unit?.UniqueId;
+            if (key == null) return;
+            _heldBack.Remove(key);
+            if (situation.Enemies == null) return;
+
+            var role = RoleTuning.GetEffectiveRole(situation.Unit);
+            if (IsTankFor(situation, role)) return;
+
+            HashSet<BaseUnitEntity> held = null;
+            foreach (var enemy in situation.Enemies)
+            {
+                if (enemy == null || enemy.LifeState?.IsDead == true) continue;
+                if (!IsFeederWithFood(enemy, situation)) continue;
+                (held ?? (held = new HashSet<BaseUnitEntity>())).Add(enemy);
+                Log.Analysis.Info($"[TargetScorer] {situation.Unit.CharacterName}: holding off {enemy.CharacterName} until its food is gone (not its tank)");
+            }
+            if (held != null) _heldBack[key] = held;
+        }
+
+        /// <summary>True when the attacker's latest analysis put this feeder off limits (see RefreshFeedHoldBack).</summary>
+        public static bool IsHeldBack(BaseUnitEntity target, BaseUnitEntity attacker)
+        {
+            string key = attacker?.UniqueId;
+            return target != null && key != null && _heldBack.TryGetValue(key, out var held) && held.Contains(target);
+        }
+
+        /// <summary>A feeder that still has allies to devour.</summary>
+        private static bool IsFeederWithFood(BaseUnitEntity target, Situation situation)
+        {
+            return EnemyFeedDetector.IsFeeder(target) && EnemyFeedDetector.HasFood(target, situation.Enemies);
+        }
+
+        /// <summary>
+        /// Feed denial, when a living enemy can devour its own wounded allies: a confirmed kill on one of those allies
+        /// earns +FEED_DENY_KILL_BONUS × P(kill); a hit that would leave it alive and newly inside the devour
+        /// threshold costs FEED_RISK_PENALTY.
+        /// </summary>
+        private static float ScoreFeedDenial(BaseUnitEntity target, Situation situation, AIRole role, float hpPercent,
+            KillSimulator.KillSequence confirmedKill, BestAttackEstimate bestAttack)
+        {
+            if (EnemyFeedDetector.IsFeeder(target))
+            {
+                if (IsTankFor(situation, role) || !EnemyFeedDetector.HasFood(target, situation.Enemies)) return 0f;
+                if (Main.IsDebugEnabled)
+                    Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{FEEDER_HAS_FOOD_PENALTY:F0} feeder still has food");
+                return -FEEDER_HAS_FOOD_PENALTY;
+            }
+            if (!EnemyFeedDetector.HasLivingFeeder(situation.Enemies, target)) return 0f;
+
+            // The tank holds the feeder; emptying the larder is everyone else's job.
+            float larder = IsTankFor(situation, role) ? 0f : FEED_LARDER_BONUS;
+
+            if (confirmedKill != null)
+            {
+                float pKill = Math.Max(0.02f, confirmedKill.KillProbability);
+                float killBonus = FEED_DENY_KILL_BONUS * pKill;
+                if (Main.IsDebugEnabled)
+                    Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{killBonus + larder:F0} feed denial (kill before it is devoured, P(kill)={pKill:F2})");
+                return killBonus + larder;
+            }
+
+            if (Main.IsDebugEnabled && larder > 0f)
+                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: +{larder:F0} feed larder (a feeder could devour it)");
+            if (hpPercent <= FEED_HP_THRESHOLD || bestAttack == null) return larder;
+
+            float hp = CombatAPI.GetActualHP(target);
+            float maxHp = CombatAPI.GetActualMaxHP(target);
+            // Per landed hit, not hit-weighted: the risk is one hit that lands and leaves it alive.
+            float perHit = bestAttack.Damage;
+            if (perHit <= 0f || maxHp <= 0f || perHit >= hp) return larder;
+
+            float afterPercent = (hp - perHit) / maxHp * 100f;
+            if (afterPercent > FEED_HP_THRESHOLD) return larder;
+
+            if (Main.IsDebugEnabled)
+                Log.Analysis.Debug($"[TargetScorer] {target.CharacterName}: -{FEED_RISK_PENALTY:F0} feed risk (HP {hpPercent:F0}% -> ~{afterPercent:F0}% without a kill)");
+            return larder - FEED_RISK_PENALTY;
+        }
+
+        #endregion
+
         private static EnemyWeights GetEnemyWeights(AIRole role)
         {
             switch (role)
@@ -683,9 +844,6 @@ namespace CompanionAI_v3.Analysis
             }
         }
 
-        /// <summary>
-        /// Role 기반 최적 적 타겟 선택
-        /// </summary>
         public static BaseUnitEntity SelectBestEnemy(
             List<BaseUnitEntity> candidates,
             Situation situation,
@@ -696,7 +854,6 @@ namespace CompanionAI_v3.Analysis
 
             try
             {
-                // ★ v3.8.48: LINQ → CollectionHelper (0 할당, O(n))
                 float bestScore;
                 var best = CollectionHelper.MaxByWhere(candidates,
                     t => {
@@ -708,7 +865,6 @@ namespace CompanionAI_v3.Analysis
 
                 if (best != null)
                 {
-                    // ★ v3.40.8: SCORE_IMPOSSIBLE 이하 점수면 유효 타겟 없음 (면역/사망 등)
                     if (bestScore <= UtilityScorer.SCORE_IMPOSSIBLE + 1000f)
                     {
                         Log.Analysis.Debug($"[TargetScorer] Best enemy {best.CharacterName} rejected: score={bestScore:F1} (IMPOSSIBLE)");
@@ -730,9 +886,6 @@ namespace CompanionAI_v3.Analysis
 
         #region Ally Scoring
 
-        /// <summary>
-        /// 아군 힐 대상 점수 계산
-        /// </summary>
         public static float ScoreAllyForHealing(
             BaseUnitEntity ally,
             Situation situation)
@@ -750,19 +903,15 @@ namespace CompanionAI_v3.Analysis
 
             try
             {
-                // 1. HP% (낮을수록 힐 우선) — 3단계 임계값
                 float hpPercent = CombatCache.GetHPPercent(ally);
-                if (hpPercent < SC.HealPriorityLow) score += HEAL_CRITICAL_HP_BONUS * weights.HPPercent;       // 최우선 (25%)
-                else if (hpPercent < SC.HealPriorityMid) score += HEAL_HIGH_HP_BONUS * weights.HPPercent;      // 높음   (50%)
-                else if (hpPercent < SC.HealPriorityHigh) score += HEAL_MODERATE_HP_BONUS * weights.HPPercent; // 보통   (75%)
-                else score -= HEAL_UNNEEDED_PENALTY;  // 힐 불필요
+                if (hpPercent < SC.HealPriorityLow) score += HEAL_CRITICAL_HP_BONUS * weights.HPPercent;
+                else if (hpPercent < SC.HealPriorityMid) score += HEAL_HIGH_HP_BONUS * weights.HPPercent;
+                else if (hpPercent < SC.HealPriorityHigh) score += HEAL_MODERATE_HP_BONUS * weights.HPPercent;
+                else score -= HEAL_UNNEEDED_PENALTY;
 
-                // 2. 거리 패널티
-                // ★ v3.5.29: 캐시된 거리 사용
                 float distance = CombatCache.GetDistance(situation.Unit, ally);
                 score -= distance * 2f * weights.Distance;
 
-                // 3. 역할 우선순위 (Tank > DPS > Support)
                 var allyRole = GetUnitRole(ally);
                 switch (allyRole)
                 {
@@ -777,14 +926,12 @@ namespace CompanionAI_v3.Analysis
                         break;
                 }
 
-                // 4. 위험 상태 (적과 가까움) - ★ v3.5.00: ThresholdConfig
                 float allyNearestEnemyDist = GetNearestEnemyDistance(ally, situation);
                 if (allyNearestEnemyDist < SC.ThreatProximity)
                 {
                     score += HEAL_ALLY_DANGER_BONUS * weights.InDanger;
                 }
 
-                // 5. 손실 HP 양
                 float missingHP = 100f - hpPercent;
                 score += missingHP * HEAL_MISSING_HP_COEFFICIENT * weights.MissingHP;
             }
@@ -796,9 +943,6 @@ namespace CompanionAI_v3.Analysis
             return score;
         }
 
-        /// <summary>
-        /// 최적 힐 대상 선택
-        /// </summary>
         public static BaseUnitEntity SelectBestAllyForHealing(
             List<BaseUnitEntity> allies,
             Situation situation,
@@ -809,7 +953,6 @@ namespace CompanionAI_v3.Analysis
 
             try
             {
-                // ★ v3.8.48: LINQ → CollectionHelper (0 할당, O(n))
                 float bestScore;
                 var best = CollectionHelper.MaxByWhere(allies,
                     a => {
@@ -833,9 +976,6 @@ namespace CompanionAI_v3.Analysis
             return null;
         }
 
-        /// <summary>
-        /// 최적 버프 대상 선택 (Support)
-        /// </summary>
         public static BaseUnitEntity SelectBestAllyForBuff(
             List<BaseUnitEntity> allies,
             Situation situation)
@@ -845,8 +985,6 @@ namespace CompanionAI_v3.Analysis
 
             try
             {
-                // ★ v3.8.48: LINQ → CollectionHelper (0 할당, O(n))
-                // 버프는 역할 우선순위 중시, HP는 덜 중요
                 float bestScore;
                 var best = CollectionHelper.MaxByWhere(allies,
                     a => {
@@ -872,17 +1010,11 @@ namespace CompanionAI_v3.Analysis
 
         #endregion
 
-        #region Turn Order Awareness (★ v3.9.16)
+        #region Turn Order Awareness ()
 
-        // 프레임당 1회 캐시 — ScoreEnemy가 적 수만큼 호출되므로 매번 ToList() 방지
-        // ★ v3.9.18: internal — TauntScorer에서도 접근 가능
         internal static int _turnOrderCacheFrame = -1;
         internal static List<BaseUnitEntity> _cachedTurnOrder;
 
-        /// <summary>
-        /// ★ v3.9.16: 이번 라운드 남은 턴 순서 캐시 갱신 (프레임당 1회)
-        /// CurrentRoundUnitsOrder에서 현재 유닛 이후의 순서를 추출
-        /// </summary>
         internal static void RefreshTurnOrderCache(BaseUnitEntity currentUnit)
         {
             int frame = UnityEngine.Time.frameCount;
@@ -906,7 +1038,6 @@ namespace CompanionAI_v3.Analysis
                     var unit = entity as BaseUnitEntity;
                     if (unit == null) continue;
 
-                    // 현재 행동 중인 유닛 스킵 (ActedThisRound=false라 목록에 포함됨)
                     if (unit == currentUnit)
                     {
                         pastCurrentUnit = true;
@@ -928,12 +1059,6 @@ namespace CompanionAI_v3.Analysis
             }
         }
 
-        /// <summary>
-        /// ★ v3.9.16: 적의 턴 순서 긴급도 점수 계산
-        /// - 곧 행동할 적: +25 (1번째) ~ +0 (6번째 이후)
-        /// - 이미 행동한 적: -10
-        /// - 턴 순서 정보 없음: 0 (중립)
-        /// </summary>
         private static float GetTurnUrgencyScore(BaseUnitEntity target, BaseUnitEntity currentUnit)
         {
             try
@@ -943,15 +1068,12 @@ namespace CompanionAI_v3.Analysis
                 if (_cachedTurnOrder == null || _cachedTurnOrder.Count == 0)
                     return 0f;
 
-                // 이미 행동한 적 = 이번 라운드 위협 낮음
                 if (target.Initiative?.ActedThisRound == true)
                     return -TURN_ALREADY_ACTED_PENALTY;
 
-                // 남은 턴 순서에서 위치 찾기
                 int position = _cachedTurnOrder.IndexOf(target);
-                if (position < 0) return 0f;  // 목록에 없음 (인터럽트 등 특수 상황)
+                if (position < 0) return 0f;
 
-                // 가까울수록 높은 보너스: 0번째=+25, 1번째=+20, ..., 5번째=+0
                 float bonus = Math.Max(0f, TURN_URGENCY_BASE - position * TURN_URGENCY_POSITION_RATE);
 
                 if (bonus > 0f && Main.IsDebugEnabled)
@@ -967,12 +1089,6 @@ namespace CompanionAI_v3.Analysis
             }
         }
 
-        /// <summary>
-        /// ★ v3.9.16: 아군의 턴 순서 기반 버프 우선순위 보정
-        /// - 곧 행동할 아군: +15 (버프 즉시 활용 가능)
-        /// - 이미 행동한 아군: -10 (버프 효과 다음 라운드까지 대기)
-        /// </summary>
-        // ★ v3.22.4: private → internal (BasePlan.PlanAllyBuff에서 턴 순서 기반 버프 대상 정렬에 사용)
         internal static float GetAllyTurnOrderBonus(BaseUnitEntity ally, BaseUnitEntity currentUnit)
         {
             try
@@ -983,11 +1099,11 @@ namespace CompanionAI_v3.Analysis
                     return 0f;
 
                 if (ally.Initiative?.ActedThisRound == true)
-                    return -TURN_ALREADY_ACTED_PENALTY;  // 이미 행동 완료 → 버프 우선순위 낮춤
+                    return -TURN_ALREADY_ACTED_PENALTY;
 
                 int position = _cachedTurnOrder.IndexOf(ally);
                 if (position >= 0 && position <= 2)
-                    return ALLY_IMMINENT_TURN_BONUS;  // 곧 행동할 아군 → 버프 즉시 활용
+                    return ALLY_IMMINENT_TURN_BONUS;
 
                 return 0f;
             }
@@ -1002,16 +1118,8 @@ namespace CompanionAI_v3.Analysis
         #region Helper Methods
 
         /// <summary>
-        /// ★ v3.5.40: 위협도 평가 (0.0 ~ 1.0)
-        /// 추정/추측 금지 원칙: 게임 API에서 직접 조회 가능한 값만 사용
         ///
-        /// 구성요소:
-        /// 1. Lethality (HP 기반) - 만피일수록 위협적
-        /// 2. Proximity (거리 기반) - 가까울수록 위협적
-        /// 3. RoleBonus (역할 기반) - Healer/Caster/원거리 보너스
         ///
-        /// 미구현 (API 제약):
-        /// - 적 데미지 예측 (GetDamagePrediction은 우리 능력 전용)
         /// </summary>
         private static float EvaluateThreat(BaseUnitEntity target, Situation situation)
         {
@@ -1019,40 +1127,33 @@ namespace CompanionAI_v3.Analysis
 
             try
             {
-                // 1. Lethality (HP 기반) - Response Curve 적용
                 float hpPercent = CombatCache.GetHPPercent(target);
-                float hpNormalized = hpPercent / 100f;  // 0~1 (0=빈사, 1=만피)
+                float hpNormalized = hpPercent / 100f;
                 float lethalityScore = CurvePresets.EnemyLethality.Evaluate(hpNormalized);
                 threat += lethalityScore * SC.LethalityWeight;
 
-                // 2. Proximity (거리 기반) - Response Curve 적용
                 float distance = CombatCache.GetDistance(situation.Unit, target);
-                float proximityNormalized = 1f - Math.Min(1f, distance / SC.ThreatMaxDistance);  // 0~1 (0=멀리, 1=가까이)
+                float proximityNormalized = 1f - Math.Min(1f, distance / SC.ThreatMaxDistance);
                 float proximityScore = CurvePresets.EnemyProximity.Evaluate(proximityNormalized);
                 threat += proximityScore * SC.ProximityWeight;
 
-                // 3. RoleBonus (역할 기반)
                 if (IsHealer(target))
                     threat += SC.HealerRoleBonus;
                 if (IsCaster(target))
                     threat += SC.CasterRoleBonus;
 
-                // 무기 기반 보너스
                 if (HasRangedWeapon(target))
                     threat += SC.RangedWeaponBonus;
             }
             catch (Exception ex)
             {
                 Log.Analysis.Error(ex, $"[TargetScorer] EvaluateThreat error");
-                return THREAT_FALLBACK;  // 폴백: 중간 위협도
+                return THREAT_FALLBACK;
             }
 
             return Math.Max(0f, Math.Min(1f, threat));
         }
 
-        /// <summary>
-        /// ★ v3.5.40: 원거리 무기 소지 여부 확인
-        /// </summary>
         private static bool HasRangedWeapon(BaseUnitEntity unit)
         {
             try
@@ -1064,15 +1165,9 @@ namespace CompanionAI_v3.Analysis
             catch { return false; }
         }
 
-        /// <summary>
-        /// ★ v3.5.75: CombatHelpers.IsHealer()로 통합 (중복 제거)
-        /// </summary>
         private static bool IsHealer(BaseUnitEntity unit)
             => CombatHelpers.IsHealer(unit);
 
-        /// <summary>
-        /// 유닛이 Caster인지 확인
-        /// </summary>
         private static bool IsCaster(BaseUnitEntity unit)
         {
             try
@@ -1086,9 +1181,6 @@ namespace CompanionAI_v3.Analysis
             catch { return false; }
         }
 
-        /// <summary>
-        /// ★ v3.7.65: 유닛에 해로운 디버프가 있는지 확인 (게임 API 기반 - 키워드 매칭 제거)
-        /// </summary>
         private static bool HasHarmfulDebuff(BaseUnitEntity unit)
         {
             try
@@ -1100,20 +1192,16 @@ namespace CompanionAI_v3.Analysis
                     var bp = b.Blueprint;
                     if (bp == null) return false;
 
-                    // 1. 적으로부터 받은 버프 = 디버프일 가능성 높음
                     var caster = b.Context?.MaybeCaster;
                     if (caster != null && unit.CombatGroup?.IsEnemy(caster) == true)
                         return true;
 
-                    // ★ v3.7.65: 게임 API - IsHardCrowdControl 체크 (HardCrowdControlBuff 컴포넌트 보유)
                     if (bp.IsHardCrowdControl)
                         return true;
 
-                    // ★ v3.7.65: DOT 효과는 해로운 효과
                     if (bp.IsDOTVisual)
                         return true;
 
-                    // ★ v3.7.65: DynamicDamage 플래그가 있으면 피해 효과
                     if (bp.DynamicDamage)
                         return true;
 
@@ -1123,9 +1211,6 @@ namespace CompanionAI_v3.Analysis
             catch { return false; }
         }
 
-        /// <summary>
-        /// 가장 가까운 적까지의 거리
-        /// </summary>
         private static float GetNearestEnemyDistance(
             BaseUnitEntity ally,
             Situation situation)
@@ -1135,7 +1220,6 @@ namespace CompanionAI_v3.Analysis
 
             try
             {
-                // ★ v3.5.29: 캐시된 거리 사용
                 return situation.Enemies
                     .Where(e => e != null)
                     .Where(e => {
@@ -1149,9 +1233,6 @@ namespace CompanionAI_v3.Analysis
             catch { return float.MaxValue; }
         }
 
-        /// <summary>
-        /// 유닛의 설정된 Role 가져오기
-        /// </summary>
         private static AIRole GetUnitRole(BaseUnitEntity unit)
         {
             try
@@ -1163,9 +1244,6 @@ namespace CompanionAI_v3.Analysis
             catch { return AIRole.Auto; }
         }
 
-        /// <summary>
-        /// 버프 우선순위 점수
-        /// </summary>
         private static float GetBuffPriority(
             BaseUnitEntity ally,
             Situation situation)
@@ -1183,17 +1261,13 @@ namespace CompanionAI_v3.Analysis
                     case AIRole.Support: priority += BUFF_SUPPORT_PRIORITY; break;
                 }
 
-                // 본인은 약간 낮은 우선순위
                 if (ally == situation.Unit)
                     priority -= BUFF_SELF_PENALTY;
 
-                // 낮은 HP = 높은 우선순위 (보호 필요)
                 float hpPercent = CombatCache.GetHPPercent(ally);
                 if (hpPercent < SC.PreAttackBuffMinHP)
                     priority += BUFF_LOW_HP_BONUS;
 
-                // ★ v3.9.16: 턴 순서 기반 버프 우선순위
-                // 곧 행동할 아군에게 버프 → 즉시 활용 / 이미 행동한 아군 → 다음 라운드 대기
                 float allyTurnBonus = GetAllyTurnOrderBonus(ally, situation.Unit);
                 priority += allyTurnBonus;
             }

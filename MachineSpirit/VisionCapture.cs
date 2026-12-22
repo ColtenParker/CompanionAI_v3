@@ -1,5 +1,5 @@
 // MachineSpirit/VisionCapture.cs
-// ★ v3.60.0: Screenshot capture + resize for Gemma 3 vision
+// Screenshot capture + resize for Gemma 3 vision
 using System;
 using UnityEngine;
 using CompanionAI_v3.Logging;
